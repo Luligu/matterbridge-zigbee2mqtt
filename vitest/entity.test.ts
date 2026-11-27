@@ -2299,6 +2299,45 @@ describe('Test Entity', () => {
       expect(publishCommandSpy).toHaveBeenCalledTimes(1);
       expect(publishCommandSpy).toHaveBeenCalledWith('stopMoveStep', friendlyName, { saturation_move: 'stop', transition: 1 });
 
+      // Without the color_temp property a color temperature step with a transition is stopped with hue_move
+      vi.clearAllMocks();
+      const stopColorTempMap = (entity as any).propertyMap.get('color_temp');
+      (entity as any).propertyMap.delete('color_temp');
+      // oxfmt-ignore
+      await invokeBehaviorCommand(device, 'ColorControl', 'ColorControl.stepColorTemperature', { stepMode: ColorControl.StepMode.Down, stepSize: 10, transitionTime: 10, colorTemperatureMinimumMireds: 0, colorTemperatureMaximumMireds: 0, optionsMask: 1, optionsOverride: 1 });
+      await vi.waitFor(() => expect((entity as any).cachePublishTimeout).toBeUndefined(), waitOptions); // Wait for the cachePublish timeout
+      expect(publishCommandSpy).toHaveBeenCalledWith('stepColorTemperature', friendlyName, expect.objectContaining({ color: expect.any(Object), transition: 1 }));
+      clearTimeout((entity as any).noUpdateTimeout);
+      (entity as any).noUpdate = false;
+      vi.clearAllMocks();
+      await invokeBehaviorCommand(device, 'ColorControl', 'ColorControl.stopMoveStep', { optionsMask: 1, optionsOverride: 1 });
+      await vi.waitFor(() => expect((entity as any).cachePublishTimeout).toBeUndefined(), waitOptions); // Wait for the cachePublish timeout
+      expect(publishCommandSpy).toHaveBeenCalledWith('stopMoveStep', friendlyName, { hue_move: 'stop' });
+
+      // A stop within the cache window drops the pending color of that step
+      vi.clearAllMocks();
+      (entity as any).cachePublishTimeoutTime = 200;
+      // oxfmt-ignore
+      await invokeBehaviorCommand(device, 'ColorControl', 'ColorControl.stepColorTemperature', { stepMode: ColorControl.StepMode.Down, stepSize: 10, transitionTime: 10, colorTemperatureMinimumMireds: 0, colorTemperatureMaximumMireds: 0, optionsMask: 1, optionsOverride: 1 });
+      await invokeBehaviorCommand(device, 'ColorControl', 'ColorControl.stopMoveStep', { optionsMask: 1, optionsOverride: 1 });
+      await vi.waitFor(() => expect((entity as any).cachePublishTimeout).toBeUndefined(), waitOptions); // Wait for the cachePublish timeout
+      (entity as any).cachePublishTimeoutTime = 1;
+      expect(publishCommandSpy).toHaveBeenCalledTimes(1);
+      expect(publishCommandSpy).toHaveBeenCalledWith('stopMoveStep', friendlyName, { hue_move: 'stop', transition: 1 });
+      if (stopColorTempMap) (entity as any).propertyMap.set('color_temp', stopColorTempMap);
+      clearTimeout((entity as any).noUpdateTimeout);
+      (entity as any).noUpdate = false;
+
+      // A stop keeps a pending color that was set by another command
+      vi.clearAllMocks();
+      (entity as any).cachePublishTimeoutTime = 200;
+      (entity as any).colorMoveKeys.set('', 'hue_move');
+      (entity as any).cachePayload = { color: { r: 1, g: 2, b: 3 } };
+      await invokeBehaviorCommand(device, 'ColorControl', 'ColorControl.stopMoveStep', { optionsMask: 1, optionsOverride: 1 });
+      await vi.waitFor(() => expect((entity as any).cachePublishTimeout).toBeUndefined(), waitOptions); // Wait for the cachePublish timeout
+      (entity as any).cachePublishTimeoutTime = 1;
+      expect(publishCommandSpy).toHaveBeenCalledWith('stopMoveStep', friendlyName, { color: { r: 1, g: 2, b: 3 }, hue_move: 'stop' });
+
       // A new color move within the cache window replaces the pending one
       vi.clearAllMocks();
       (entity as any).cachePublishTimeoutTime = 200;

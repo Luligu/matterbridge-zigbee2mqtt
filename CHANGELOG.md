@@ -38,7 +38,7 @@ If you like this project and find it useful, please consider giving it a star on
 - [light]: Add support for the Matter `LevelControl.step` and `LevelControl.stepWithOnOff` commands, forwarded to zigbee2mqtt as `brightness_step` and `brightness_step_onoff`.
 - [light]: Add support for the Matter `ColorControl.stepColorTemperature`, `ColorControl.stepHue` and `ColorControl.stepSaturation` commands, forwarded to zigbee2mqtt as `color_temp_step`, `hue_step` and `saturation_step`.
 - [light]: Add support for the Matter `LevelControl.move`, `LevelControl.moveWithOnOff`, `LevelControl.stop` and `LevelControl.stopWithOnOff` commands, forwarded to zigbee2mqtt as `brightness_move`, `brightness_move_onoff` and `brightness_move: "stop"`.
-- [light]: Add support for the Matter `ColorControl.moveColorTemperature`, `ColorControl.moveHue`, `ColorControl.moveSaturation` and `ColorControl.stopMoveStep` commands, forwarded to zigbee2mqtt as `color_temp_move`, `hue_move` and `saturation_move` (`"stop"` to stop the active move).
+- [light]: Add support for the Matter `ColorControl.moveColorTemperature`, `ColorControl.moveHue`, `ColorControl.moveSaturation` and `ColorControl.stopMoveStep` commands, forwarded to zigbee2mqtt as `color_temp_move`, `hue_move` and `saturation_move` (`"stop"` to stop the active move). On lights without `color_temp`, a color temperature step is sent as an RGB `color`, and a stop sends `hue_move: "stop"` to halt it.
 
 ### Changed
 

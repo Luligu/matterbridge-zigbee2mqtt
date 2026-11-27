@@ -899,6 +899,8 @@ export class ZigbeeEntity extends EventEmitter {
       const rgb = kelvinToRGB(miredToKelvin(mireds));
       const payload: Payload = { r: rgb.r, g: rgb.g, b: rgb.b };
       this.colorTempStepTargets.set(postfix, { start: startMireds, mireds, value: payload });
+      // zigbee2mqtt has no stop for a color transition, but hue_move stop halts it (verified on Philips Hue bulbs)
+      this.trackColorStep('hue_move', postfix, data.request.transitionTime);
       this.cachePublish('stepColorTemperature', { [key]: payload }, data.request.transitionTime);
       this.log.debug(`Command stepColorTemperature called for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} but color_temp property is not available. Converting ${mireds} to RGB ${debugStringify(rgb)}.`);
     }
@@ -1073,6 +1075,12 @@ export class ZigbeeEntity extends EventEmitter {
     // Drop the color steps of this endpoint that are still in the cache window, so they don't restart a transition together with the stop
     // oxlint-disable-next-line typescript/no-dynamic-delete
     for (const step of ['color_temp_step', 'hue_step', 'saturation_step']) delete this.cachePayload[step + postfix];
+    // Also drop a pending color of the RGB fallback of stepColorTemperature, but not a color set by another command
+    if (this.colorTempStepTargets.get(postfix)?.value === this.cachePayload['color' + postfix]) {
+      // oxlint-disable-next-line typescript/no-dynamic-delete
+      delete this.cachePayload['color' + postfix];
+    }
+    this.colorTempStepTargets.delete(postfix);
     this.cachePublish('stopMoveStep', { [key]: 'stop' });
   }
 
