@@ -43,6 +43,13 @@ If you like this project and find it useful, please consider giving it a star on
 ### Changed
 
 - [light]: After a stop command the updates from zigbee2mqtt are no longer blocked for 2 seconds, so the final state read back from the device is applied.
+### Fixed
+
+- [zigbee2mqtt]: Support friendly names containing `/` (e.g. `kitchen/light`): state and availability messages on nested topics now reach the right device or group instead of being dropped as unknown. Thanks Axothic (https://github.com/Luligu/matterbridge-zigbee2mqtt/pull/180).
+- [light]: Skip the brightness and color of a payload with state OFF also during the 2s no update window after a command. A light that fades out (e.g. Philips Hue) reports a mid-fade brightness right after an off, which became the level it was turned back on at. Thanks 0ip (https://github.com/Luligu/matterbridge-zigbee2mqtt/pull/181).
+- [light]: Send the stored `currentLevel` unchanged as brightness when turning on a light that was off. It was scaled to 255, so each off/on cycle raised the brightness by one step. Thanks 0ip (https://github.com/Luligu/matterbridge-zigbee2mqtt/pull/181).
+
+<a href="https://www.buymeacoffee.com/luligugithub"><img src="https://matterbridge.io/assets/bmc-button.svg" alt="Buy me a coffee" width="80"></a>
 
 ## [3.3.2] - 2026-11-14
 
