@@ -1,7 +1,7 @@
 # <img src="https://matterbridge.io/assets/matterbridge.svg" alt="Matterbridge Logo" width="64px" height="64px">&nbsp;&nbsp;&nbsp;Matterbridge zigbee2mqtt plugin changelog
 
 [![npm version](https://img.shields.io/npm/v/matterbridge-zigbee2mqtt.svg)](https://www.npmjs.com/package/matterbridge-zigbee2mqtt)
-[![npm downloads](https://img.shields.io/npm/dt/matterbridge-zigbee2mqtt.svg)](https://www.npmjs.com/package/matterbridge-zigbee2mqtt)
+[![npm downloads](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/Luligu/1c0a73ff2310197a1fe370ae884dad54/raw/npm-zigbee2mqtt.json)](https://www.npmjs.com/package/matterbridge-zigbee2mqtt)
 [![Docker Version](https://img.shields.io/docker/v/luligu/matterbridge/latest?label=docker%20version)](https://hub.docker.com/r/luligu/matterbridge)
 [![Docker Pulls](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/Luligu/b21088ab9c9f2b119b42c33f0fef218d/raw/docker.json)](https://hub.docker.com/r/luligu/matterbridge)
 ![Node.js CI](https://github.com/Luligu/matterbridge-zigbee2mqtt/actions/workflows/build.yml/badge.svg)
@@ -31,7 +31,7 @@ If you like this project and find it useful, please consider giving it a star on
 
 ---
 
-## [3.3.3] - Dev branch
+## [3.3.4] - Dev branch
 
 ### Added
 
@@ -43,6 +43,32 @@ If you like this project and find it useful, please consider giving it a star on
 ### Changed
 
 - [light]: After a stop command the updates from zigbee2mqtt are no longer blocked for 2 seconds, so the final state read back from the device is applied.
+
+<a href="https://www.buymeacoffee.com/luligugithub"><img src="https://matterbridge.io/assets/bmc-button.svg" alt="Buy me a coffee" width="80"></a>
+
+## [3.3.3] - 2026-11-29
+
+### Changed
+
+- [package]: Bump `node-ansi-logger` to v.3.3.3.
+- [package]: Bump `node-persist-manager` to v.2.1.3.
+- [package]: Bump `@types/node` to v.26.6.11.
+- [package]: Bump `@vitest/coverage-v8` to v.5.1.2.
+- [package]: Bump `oxfmt` to v.0.80.0.
+- [package]: Bump `oxlint` to v.1.95.0.
+- [package]: Bump `oxlint-tsgolint` to v.7.0.2009.
+- [package]: Bump `vitest` to v.5.1.2.
+- [agents]: Update `.agents/rules/chip-tests.instructions.md`, `.claude/rules/chip-tests/chip-tests.instructions.md` and `.github/instructions/chip-tests/chip-tests.instructions.md` to v.1.0.1.
+- [config]: Remove `.github/agents/matterbridge.agent.md`.
+- [config]: Update `.oxlintrc.json` to v.1.2.1.
+- [agents]: Update `AGENTS.md` to v.1.0.12.
+- [config]: Update `SHARED-AGENTS.md` to v.1.0.0.
+- [scripts]: Update `scripts/downloads.mjs` to v.2.3.0: show the total downloads of the last 18 months and the all time total since the package creation after Min and Max.
+- [scripts]: Add `scripts/badges.mjs` v.1.0.0 and the `Update badges` workflow: write the all time npm downloads of the package to the `npm-zigbee2mqtt.json` endpoint badge in a gist every day.
+- [scripts]: Update `scripts/prepublish-clean.mjs` to v.2.2.1.
+- [config]: Update `src/entity.ts`.
+- [config]: Add `.github/agents/matterbridge-no-delegate.agent.md` v.1.0.0.
+- [config]: Add `.github/agents/matterbridge-orchestrator.agent.md` v.1.0.1.
 
 ### Fixed
 
