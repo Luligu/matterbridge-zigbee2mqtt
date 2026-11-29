@@ -44,7 +44,8 @@ import {
 } from 'matterbridge/test-utils/vitest';
 import { getMacAddress, wait } from 'matterbridge/utils';
 
-import { ZigbeeDevice, ZigbeeGroup } from '../src/entity.js';
+import { ZigbeeDevice } from '../src/device.js';
+import { ZigbeeGroup } from '../src/group.js';
 import initializePlugin, { ZigbeePlatform, type ZigbeePlatformConfig } from '../src/module.js';
 import { Zigbee2MQTT } from '../src/zigbee2mqtt.js';
 import type { BridgeDevice, BridgeGroup, BridgeInfo } from '../src/zigbee2mqttTypes.js';

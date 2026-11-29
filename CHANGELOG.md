@@ -35,6 +35,7 @@ If you like this project and find it useful, please consider giving it a star on
 
 ### Changed
 
+- [zigbeeEntity]: Split device, group, and mapping implementations into dedicated modules (`src/device.ts`, `src/group.ts`, `src/mapping.ts`).
 - [scripts]: Update `scripts/badges.mjs` to v.1.0.1: write the badge to `npm-<package name>.json` in the gist, so the script works unchanged in every repository (here `npm-matterbridge-zigbee2mqtt.json`), and document in its header the steps to switch on the badge in a repository.
 - [workflows]: Skip `.github/workflows/badges.yml` instead of failing when the `GIST_ID` variable or the `GIST_TOKEN` secret is not set.
 - [package]: Upgrade package.
