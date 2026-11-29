@@ -678,6 +678,45 @@ export class ZigbeeEntity extends EventEmitter {
     }
   }
 
+  /**
+   * Check whether a LevelControl command without On/Off is allowed to execute when the light is off according to the temporary Options bitmap
+   *
+   * Matter 1.6.1 § 1.6.6.9 (Options Attribute): command execution shall not continue beyond Options processing if
+   * the command is one of the 'without On/Off' commands (MoveToLevel, Move, Step, Stop), the On/Off cluster exists
+   * on the same endpoint, OnOff is false, and the effective ExecuteIfOff bit is 0.
+   *
+   * Edge cases:
+   *  - Missing optionsMask / optionsOverride fields fall back to attributes.options (default false).
+   *
+   * @param {{ request: { optionsMask?: LevelControl.Options; optionsOverride?: LevelControl.Options }; attributes: { options?: LevelControl.Options } }} data - The command handler data
+   * @returns {boolean} True if the temporary ExecuteIfOff bit is set, false otherwise
+   */
+  protected canExecuteLevelControlIfOff(data: {
+    request: { optionsMask?: LevelControl.Options; optionsOverride?: LevelControl.Options };
+    attributes: { options?: LevelControl.Options };
+  }): boolean {
+    return Boolean(data.request.optionsMask?.executeIfOff ? data.request.optionsOverride?.executeIfOff : data.attributes.options?.executeIfOff);
+  }
+
+  /**
+   * Check whether a ColorControl command is allowed to execute when the light is off according to the temporary Options bitmap
+   *
+   * Matter 1.6.1 § 3.2.7.11 (Options Attribute): command execution shall not continue beyond Options processing if
+   * the On/Off cluster exists on the same endpoint, OnOff is false, and the effective ExecuteIfOff bit is 0.
+   *
+   * Edge cases:
+   *  - Missing optionsMask / optionsOverride fields fall back to attributes.options (default false).
+   *
+   * @param {{ request: { optionsMask?: ColorControl.Options; optionsOverride?: ColorControl.Options }; attributes: { options?: ColorControl.Options } }} data - The command handler data
+   * @returns {boolean} True if the temporary ExecuteIfOff bit is set, false otherwise
+   */
+  protected canExecuteColorControlIfOff(data: {
+    request: { optionsMask?: ColorControl.Options; optionsOverride?: ColorControl.Options };
+    attributes: { options?: ColorControl.Options };
+  }): boolean {
+    return Boolean(data.request.optionsMask?.executeIfOff ? data.request.optionsOverride?.executeIfOff : data.attributes.options?.executeIfOff);
+  }
+
   // oxfmt-ignore
   protected  moveToLevelCommandHandler(data: CommandHandlerDataMap['LevelControl.moveToLevel']): void {
     this.saveCommands('moveToLevel', data);

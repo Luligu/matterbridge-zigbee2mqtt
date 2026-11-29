@@ -43,6 +43,7 @@ If you like this project and find it useful, please consider giving it a star on
 ### Changed
 
 - [light]: After a stop command the updates from zigbee2mqtt are no longer blocked for 2 seconds, so the final state read back from the device is applied.
+
 ### Fixed
 
 - [zigbee2mqtt]: Support friendly names containing `/` (e.g. `kitchen/light`): state and availability messages on nested topics now reach the right device or group instead of being dropped as unknown. Thanks Axothic (https://github.com/Luligu/matterbridge-zigbee2mqtt/pull/180).

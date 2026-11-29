@@ -300,6 +300,48 @@ describe('Test Entity', () => {
     entity.destroy();
   });
 
+  test('canExecuteLevelControlIfOff evaluates the temporary Options bitmap', () => {
+    const entity = new ZigbeeEntity(platform, { id: 9008, friendly_name: 'Level options gate', description: '', members: [], scenes: [] });
+
+    expect((entity as any).canExecuteLevelControlIfOff({ attributes: {}, request: {} })).toBe(false);
+    expect((entity as any).canExecuteLevelControlIfOff({ attributes: { options: { executeIfOff: true } }, request: {} })).toBe(true);
+    expect(
+      (entity as any).canExecuteLevelControlIfOff({
+        attributes: { options: { executeIfOff: true } },
+        request: { optionsMask: { executeIfOff: true }, optionsOverride: { executeIfOff: false } },
+      }),
+    ).toBe(false);
+    expect(
+      (entity as any).canExecuteLevelControlIfOff({
+        attributes: { options: { executeIfOff: false } },
+        request: { optionsMask: { executeIfOff: true }, optionsOverride: { executeIfOff: true } },
+      }),
+    ).toBe(true);
+
+    entity.destroy();
+  });
+
+  test('canExecuteColorControlIfOff evaluates the temporary Options bitmap', () => {
+    const entity = new ZigbeeEntity(platform, { id: 9009, friendly_name: 'Color options gate', description: '', members: [], scenes: [] });
+
+    expect((entity as any).canExecuteColorControlIfOff({ attributes: {}, request: {} })).toBe(false);
+    expect((entity as any).canExecuteColorControlIfOff({ attributes: { options: { executeIfOff: true } }, request: {} })).toBe(true);
+    expect(
+      (entity as any).canExecuteColorControlIfOff({
+        attributes: { options: { executeIfOff: true } },
+        request: { optionsMask: { executeIfOff: true }, optionsOverride: { executeIfOff: false } },
+      }),
+    ).toBe(false);
+    expect(
+      (entity as any).canExecuteColorControlIfOff({
+        attributes: { options: { executeIfOff: false } },
+        request: { optionsMask: { executeIfOff: true }, optionsOverride: { executeIfOff: true } },
+      }),
+    ).toBe(true);
+
+    entity.destroy();
+  });
+
   test('add cluster helpers throw when bridged device is missing', () => {
     const entity = new ZigbeeEntity(platform, { id: 9003, friendly_name: 'No helper endpoint', description: '', members: [], scenes: [] });
 
