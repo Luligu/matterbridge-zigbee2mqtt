@@ -3,7 +3,7 @@
  * @description Builds Matter endpoints for Zigbee devices.
  * @author Luca Liguori
  * @created 2023-12-29
- * @version 3.4.1
+ * @version 1.0.0
  * @license Apache-2.0
  *
  * Copyright 2023, 2024, 2025, 2026, 2027 Luca Liguori.
@@ -61,6 +61,7 @@ import {
 import { ClusterId, type Semtag } from 'matterbridge/matter/types';
 import { isValidNumber } from 'matterbridge/utils';
 
+import { identifyCommandListener } from './commands.js';
 import { type BehaviorOptions, binaryDeviceType, createBinaryValve, ZigbeeEntity } from './entity.js';
 import { z2ms } from './mapping.js';
 import type { ZigbeePlatform } from './module.js';
@@ -122,6 +123,8 @@ export class ZigbeeDevice extends ZigbeeEntity {
       zigbeeDevice.bridgedDevice.addRequiredClusters();
       await zigbeeDevice.bridgedDevice.addFixedLabel('type', 'lock');
       zigbeeDevice.verifyMutableDevice(zigbeeDevice.bridgedDevice);
+
+      zigbeeDevice.bridgedDevice.subscribeCommand(Identify, 'identify', identifyCommandListener);
 
       zigbeeDevice.bridgedDevice.addCommandHandler('identify', (data) => {
         zigbeeDevice.log.debug(`Command identify called for ${zigbeeDevice.ien}${device.friendly_name}${rs}${db} request identifyTime:${data.request.identifyTime} `);
@@ -612,6 +615,7 @@ export class ZigbeeDevice extends ZigbeeEntity {
     // Add command handlers
 
     if (zigbeeDevice.bridgedDevice.hasClusterServer(Identify.id)) {
+      zigbeeDevice.bridgedDevice.subscribeCommand(Identify, 'identify', identifyCommandListener);
       zigbeeDevice.bridgedDevice.addCommandHandler('identify', ({ request: { identifyTime } }) => {
         zigbeeDevice.log.debug(`Command identify called for ${zigbeeDevice.ien}${device.friendly_name}${rs}${db} identifyTime:${identifyTime}`);
         // logEndpoint(zigbeeDevice.bridgedDevice!);

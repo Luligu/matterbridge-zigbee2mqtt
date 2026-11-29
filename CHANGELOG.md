@@ -33,6 +33,10 @@ If you like this project and find it useful, please consider giving it a star on
 
 ## [3.3.4] - Dev branch
 
+### Added
+
+- [zigbeeEntity]: Log executed Matter Identify commands for Zigbee devices and groups.
+
 ### Changed
 
 - [zigbeeEntity]: Split device, group, and mapping implementations into dedicated modules (`src/device.ts`, `src/group.ts`, `src/mapping.ts`).

@@ -3,7 +3,7 @@
  * @description Shared behavior for Zigbee devices and groups.
  * @author Luca Liguori
  * @created 2023-12-29
- * @version 3.4.1
+ * @version 3.5.0
  * @license Apache-2.0
  *
  * Copyright 2023, 2024, 2025, 2026, 2027 Luca Liguori.
@@ -22,8 +22,6 @@
  */
 
 import EventEmitter from 'node:events';
-import fs from 'node:fs';
-import path from 'node:path';
 
 import { type CommandHandlerData, type CommandHandlerDataMap, type DeviceTypeDefinition, type MatterbridgeEndpoint, pump, waterValve } from 'matterbridge';
 import { AnsiLogger, CYAN, db, debugStringify, dn, gn, hk, idn, ign, LogLevel, or, rs, TimestampFormat, YELLOW, zb } from 'matterbridge/logger';
@@ -41,6 +39,7 @@ import {
 import { ClusterId, getClusterNameById, type Semtag } from 'matterbridge/matter/types';
 import { deepCopy, deepEqual, fireAndForget, isValidArray, isValidNumber, isValidObject, kelvinToRGB, miredToKelvin, xyColorToRgbColor, xyToHsl } from 'matterbridge/utils';
 
+import { saveCommands } from './commands.js';
 import { type ZigbeeToMatter, z2ms } from './mapping.js';
 import type { ZigbeePlatform } from './module.js';
 import type { Payload, PayloadValue } from './payloadTypes.js';
@@ -534,20 +533,9 @@ export class ZigbeeEntity extends EventEmitter {
     );
   }
 
-  private saveCommands(command: string, data: CommandHandlerData): void {
-    // v8 ignore else
-    if (this.log.logLevel === LogLevel.DEBUG) {
-      const filePath = path.join(this.platform.matterbridge.matterbridgePluginDirectory, this.platform.name, 'matter-commands.txt');
-      fs.appendFileSync(
-        filePath,
-        `${new Date().toLocaleString()} - ` + data.endpoint.deviceName + ' ' + command + ' ' + JSON.stringify(data.request).replaceAll('\\"', '"') + '\n',
-      );
-    }
-  }
-
   // oxfmt-ignore
   protected  onCommandHandler(data: CommandHandlerData): void {
-    this.saveCommands('on', data);
+    saveCommands(this.platform, this.log, 'on', data);
     if (data.endpoint.getAttribute(OnOff.id, 'onOff') === true) {
       this.log.debug(`Command on ignored for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} already ON`);
       return;
@@ -560,7 +548,7 @@ export class ZigbeeEntity extends EventEmitter {
 
   // oxfmt-ignore
   protected  offCommandHandler(data: CommandHandlerData): void {
-    this.saveCommands('off', data);
+    saveCommands(this.platform, this.log, 'off', data);
     if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false) {
       this.log.debug(`Command off ignored for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} already OFF`);
       return;
@@ -572,7 +560,7 @@ export class ZigbeeEntity extends EventEmitter {
 
   // oxfmt-ignore
   protected  toggleCommandHandler(data: CommandHandlerData): void {
-    this.saveCommands('toggle', data);
+    saveCommands(this.platform, this.log, 'toggle', data);
     this.log.debug(`Command toggle called for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber}`);
     const isChildEndpoint = data.endpoint.deviceName !== this.entityName;
     if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false) {
@@ -585,7 +573,7 @@ export class ZigbeeEntity extends EventEmitter {
 
   // oxfmt-ignore
   protected  moveToLevelCommandHandler(data: CommandHandlerDataMap['LevelControl.moveToLevel']): void {
-    this.saveCommands('moveToLevel', data);
+    saveCommands(this.platform, this.log, 'moveToLevel', data);
     if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false || data.endpoint.getAttribute(LevelControl.id, 'currentLevel') === data.request.level) {
       this.log.debug(`Command moveToLevel ignored for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} light OFF or level unchanged`);
       return;
@@ -597,7 +585,7 @@ export class ZigbeeEntity extends EventEmitter {
 
   // oxfmt-ignore
   protected  moveToLevelWithOnOffCommandHandler(data: CommandHandlerDataMap['LevelControl.moveToLevelWithOnOff']): void {
-    this.saveCommands('moveToLevelWithOnOff', data);
+    saveCommands(this.platform, this.log, 'moveToLevelWithOnOff', data);
     this.log.debug(`Command moveToLevelWithOnOff called for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} request: ${data.request.level} transition: ${data.request.transitionTime}`);
     const isChildEndpoint = data.endpoint.deviceName !== this.entityName;
     if (data.request['level'] <= (data.endpoint.getAttribute(LevelControl.id, 'minLevel') ?? 1)) {
@@ -619,7 +607,7 @@ export class ZigbeeEntity extends EventEmitter {
 
   // oxfmt-ignore
   protected  moveToColorTemperatureCommandHandler(data: CommandHandlerDataMap['ColorControl.moveToColorTemperature']): void {
-    this.saveCommands('moveToColorTemperature', data);
+    saveCommands(this.platform, this.log, 'moveToColorTemperature', data);
     delete this.cachePayload['color'];
     if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false || (this.propertyMap.get('color_temp') && data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.ColorTemperatureMireds && data.endpoint.getAttribute(ColorControl.id, 'colorTemperatureMireds') === data.request.colorTemperatureMireds)) {
       this.log.debug(`*Command moveToColorTemperature ignored for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} light OFF or colorTemperatureMireds unchanged`);
@@ -638,7 +626,7 @@ export class ZigbeeEntity extends EventEmitter {
 
   // oxfmt-ignore
   protected  moveToColorCommandHandler(data: CommandHandlerDataMap['ColorControl.moveToColor']): void {
-    this.saveCommands('moveToColor', data);
+    saveCommands(this.platform, this.log, 'moveToColor', data);
     delete this.cachePayload['color_temp'];
     if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false || (data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentXAndCurrentY && data.endpoint.getAttribute(ColorControl.id, 'currentX') === data.request.colorX && data.endpoint.getAttribute(ColorControl.id, 'currentY') === data.request.colorY)) {
       this.log.debug(`Command moveToColor ignored for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} light OFF or color unchanged`);
@@ -651,7 +639,7 @@ export class ZigbeeEntity extends EventEmitter {
 
   // oxfmt-ignore
   protected  moveToHueCommandHandler(data: CommandHandlerDataMap['ColorControl.moveToHue']): void {
-    this.saveCommands('moveToHue', data);
+    saveCommands(this.platform, this.log, 'moveToHue', data);
     delete this.cachePayload['color_temp'];
     if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false || (data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentHueAndCurrentSaturation && data.endpoint.getAttribute(ColorControl.id, 'currentHue') === data.request.hue)) {
       this.log.debug(`Command moveToHue ignored for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} light OFF or hue unchanged`);
@@ -664,7 +652,7 @@ export class ZigbeeEntity extends EventEmitter {
 
   // oxfmt-ignore
   protected  moveToSaturationCommandHandler(data: CommandHandlerDataMap['ColorControl.moveToSaturation']): void {
-    this.saveCommands('moveToSaturation', data);
+    saveCommands(this.platform, this.log, 'moveToSaturation', data);
     delete this.cachePayload['color_temp'];
     if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false || (data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentHueAndCurrentSaturation && data.endpoint.getAttribute(ColorControl.id, 'currentSaturation') === data.request.saturation)) {
       this.log.debug(`Command moveToSaturation ignored for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} light OFF or saturation unchanged`);
@@ -677,7 +665,7 @@ export class ZigbeeEntity extends EventEmitter {
 
   // oxfmt-ignore
   protected  moveToHueAndSaturationCommandHandler(data: CommandHandlerDataMap['ColorControl.moveToHueAndSaturation']): void {
-    this.saveCommands('moveToHueAndSaturation', data);
+    saveCommands(this.platform, this.log, 'moveToHueAndSaturation', data);
     delete this.cachePayload['color_temp'];
     if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false || (data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentHueAndCurrentSaturation && data.endpoint.getAttribute(ColorControl.id, 'currentHue') === data.request.hue && data.endpoint.getAttribute(ColorControl.id, 'currentSaturation') === data.request.saturation)) {
       this.log.debug(`Command moveToHueAndSaturation ignored for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} light OFF or hue/saturation unchanged`);

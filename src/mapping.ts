@@ -3,7 +3,7 @@
  * @description Maps Zigbee capabilities and payloads to Matter.
  * @author Luca Liguori
  * @created 2023-12-29
- * @version 3.4.1
+ * @version 1.0.0
  * @license Apache-2.0
  *
  * Copyright 2023, 2024, 2025, 2026, 2027 Luca Liguori.

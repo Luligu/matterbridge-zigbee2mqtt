@@ -3,7 +3,7 @@
  * @description Builds Matter endpoints for Zigbee groups.
  * @author Luca Liguori
  * @created 2023-12-29
- * @version 3.4.1
+ * @version 1.0.0
  * @license Apache-2.0
  *
  * Copyright 2023, 2024, 2025, 2026, 2027 Luca Liguori.
@@ -36,8 +36,9 @@ import {
   windowCovering,
 } from 'matterbridge';
 import { CYAN, db, dn, gn, LogLevel, rs } from 'matterbridge/logger';
-import { OnOff, Thermostat, WindowCovering } from 'matterbridge/matter/clusters';
+import { Identify, OnOff, Thermostat, WindowCovering } from 'matterbridge/matter/clusters';
 
+import { identifyCommandListener } from './commands.js';
 import { binaryDeviceType, createBinaryValve, ZigbeeEntity } from './entity.js';
 import type { ZigbeePlatform } from './module.js';
 import type { BridgeGroup } from './zigbee2mqttTypes.js';
@@ -231,6 +232,9 @@ export class ZigbeeGroup extends ZigbeeEntity {
 
     // Log properties
     zigbeeGroup.logPropertyMap();
+
+    // Add subscribe command handlers
+    zigbeeGroup.bridgedDevice.subscribeCommand(Identify, 'identify', identifyCommandListener);
 
     // Add command handlers
     if (isSwitch || isLight) {

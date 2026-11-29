@@ -137,6 +137,7 @@ describe('Test ZigbeeDevice', () => {
       expect((entity as any).cachePublishTimeout).toBeUndefined();
       expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command identify called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
     }, waitOptions);
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Identify command executed for ${friendlyName} (3s)`);
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'OnOff', 'on');

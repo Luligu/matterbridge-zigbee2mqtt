@@ -683,11 +683,12 @@ describe('TestPlatform', () => {
     expect(device).toBeDefined();
     if (!device) return;
     await device.construction.ready;
-    await device.executeCommandHandler('identify', { identifyTime: 10 }, 'identify', {} as any, device);
+    await device.invokeBehaviorCommand('Identify', 'identify', { identifyTime: 10 });
     await device.executeCommandHandler('lockDoor', {}, 'doorLock', {} as any, device);
     await device.executeCommandHandler('unlockDoor', {}, 'doorLock', {} as any, device);
 
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command identify called for ${idn}${friendlyName}${rs}${db}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Identify command executed for ${friendlyName} (10s)`);
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command permit_join false called for ${idn}${friendlyName}${rs}${db}`));
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command permit_join true called for ${idn}${friendlyName}${rs}${db}`));
   });

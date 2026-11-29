@@ -96,6 +96,7 @@ describe('Test ZigbeeGroup', () => {
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'Identify', 'identify', { identifyTime: 3 });
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command identify called for ${(entity as any).ien}${z2mGroup.friendly_name}${rs}${db}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Identify command executed for ${friendlyName} (3s)`);
 
     vi.clearAllMocks();
     (entity as any).noUpdateTimeoutTime = 1;
@@ -497,6 +498,8 @@ describe('Test ZigbeeGroup', () => {
     vi.clearAllMocks();
     expect(await addDevice(aggregator, device)).toBe(true);
     expect(device.getAttribute('BridgedDeviceBasicInformation', 'reachable')).toBe(true);
+    await invokeBehaviorCommand(device, 'Identify', 'identify', { identifyTime: 3 });
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Identify command executed for ${friendlyName} (3s)`);
 
     // Test writes from the controller
     vi.clearAllMocks();
