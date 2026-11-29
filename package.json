@@ -104,6 +104,7 @@
     "deepClean": "node scripts/deep-clean.mjs",
     "watch": "tsc --project tsconfig.build.json --watch",
     "typecheck": "tsc --project tsconfig.json --noEmit",
+    "update-badges": "node ./scripts/badges.mjs",
     "test": "vitest run",
     "test:watch": "vitest watch",
     "test:verbose": "vitest run --reporter verbose",
