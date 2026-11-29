@@ -1368,6 +1368,34 @@ describe('TestPlatform', () => {
       await filterPlatform.onStart();
       expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.NOTICE, expect.stringContaining('Filtering by feature'));
     });
+
+    it('should warn about each feature in the filterByFeature that no device has', async () => {
+      filterPlatform.config.filterByFeature = ['contact', 'temprature'];
+      await filterPlatform.onStart();
+      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.WARN, 'Feature "temprature" set in filterByFeature not found on any device. Check the feature name.');
+      expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.WARN, expect.stringContaining('Feature "contact"'));
+    });
+
+    it('should not warn when every feature in the filterByFeature is on a device', async () => {
+      filterPlatform.config.filterByFeature = ['contact', 'power'];
+      await filterPlatform.onStart();
+      expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.WARN, expect.stringContaining('set in filterByFeature not found'));
+    });
+
+    it('should show the filterByFeature and each feature no device has in the frontend', async () => {
+      const snackbarSpy = vi.spyOn(filterPlatform, 'wssSendSnackbarMessage').mockImplementation(() => {});
+      filterPlatform.config.filterByFeature = ['contact', 'temprature'];
+      await filterPlatform.onConfigure();
+      expect(snackbarSpy).toHaveBeenCalledTimes(2);
+      expect(snackbarSpy).toHaveBeenCalledWith('Zigbee2MQTT: filtering by feature "contact, temprature"', 60, 'success');
+      expect(snackbarSpy).toHaveBeenCalledWith('Zigbee2MQTT: feature "temprature" set in filterByFeature not found on any device. Check the feature name.', 0, 'warning');
+    });
+
+    it('should not show the filterByFeature in the frontend when it is empty', async () => {
+      const snackbarSpy = vi.spyOn(filterPlatform, 'wssSendSnackbarMessage').mockImplementation(() => {});
+      await filterPlatform.onConfigure();
+      expect(snackbarSpy).not.toHaveBeenCalled();
+    });
   });
 
   it('should call onChangeLoggerLevel', async () => {
