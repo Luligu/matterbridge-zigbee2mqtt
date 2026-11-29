@@ -1,6 +1,6 @@
 {
   "name": "matterbridge-zigbee2mqtt",
-  "version": "3.3.2",
+  "version": "3.3.3",
   "description": "Matterbridge zigbee2mqtt plugin",
   "author": "https://github.com/Luligu",
   "license": "Apache-2.0",
@@ -104,6 +104,7 @@
     "deepClean": "node scripts/deep-clean.mjs",
     "watch": "tsc --project tsconfig.build.json --watch",
     "typecheck": "tsc --project tsconfig.json --noEmit",
+    "update-badges": "node ./scripts/badges.mjs",
     "test": "vitest run",
     "test:watch": "vitest watch",
     "test:verbose": "vitest run --reporter verbose",
@@ -122,16 +123,16 @@
   "dependencies": {
     "moment": "2.31.0",
     "mqtt": "5.16.1",
-    "node-ansi-logger": "3.3.2",
-    "node-persist-manager": "2.1.2"
+    "node-ansi-logger": "3.3.3",
+    "node-persist-manager": "2.1.3"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
-    "@vitest/coverage-v8": "5.1.0",
-    "oxfmt": "0.78.0",
-    "oxlint": "1.93.0",
-    "oxlint-tsgolint": "7.0.2007",
+    "@types/node": "26.6.11",
+    "@vitest/coverage-v8": "5.1.2",
+    "oxfmt": "0.80.0",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }
