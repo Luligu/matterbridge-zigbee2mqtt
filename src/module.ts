@@ -50,6 +50,7 @@ export type ZigbeePlatformConfig = BasePlatformConfig & {
   zigbeeFrontend: string;
   whiteList: string[];
   blackList: string[];
+  filterByFeature: string[];
   switchList: string[];
   lightList: string[];
   outletList: string[];
@@ -170,6 +171,7 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
         return false;
       });
     }
+    config.filterByFeature ??= [];
     config.featureBlackList ??= [];
     config.deviceFeatureBlackList ??= {};
     config.postfix ??= '';
@@ -545,7 +547,9 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
     }
 
     if (!this.z2mDevicesRegistered && this.z2mBridgeDevices) {
+      const { filterByFeature } = this.config;
       this.log.info(`Registering ${this.z2mBridgeDevices.length} devices`);
+      if (filterByFeature.length > 0) this.log.notice(`Filtering by feature: ${CYAN}${filterByFeature.join(', ')}${nf}`);
       for (const device of this.z2mBridgeDevices) {
         await this.registerZigbeeDevice(device);
       }
@@ -692,6 +696,10 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
   }
 
   private async registerZigbeeDevice(device: BridgeDevice): Promise<ZigbeeDevice | undefined> {
+    if (!this.satisfiesFeatureFilter(this.getDeviceFeatures(device))) {
+      this.log.info(`Device ${CYAN}${device.friendly_name}${nf} has no feature in filterByFeature "${CYAN}${this.config.filterByFeature.join(', ')}${nf}". Skipping...`);
+      return undefined;
+    }
     this.setSelectDevice(device.ieee_address, device.friendly_name, undefined, 'wifi');
     if (!this.validateDevice([device.friendly_name, device.ieee_address], true)) {
       return undefined;
@@ -714,6 +722,12 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
   }
 
   public async registerZigbeeGroup(group: BridgeGroup): Promise<ZigbeeGroup | undefined> {
+    if (!this.satisfiesFeatureFilter(this.getGroupFeatures(group))) {
+      this.log.info(
+        `Group ${CYAN}${group.friendly_name}${nf} has no member with a feature in filterByFeature "${CYAN}${this.config.filterByFeature.join(', ')}${nf}". Skipping...`,
+      );
+      return undefined;
+    }
     this.setSelectDevice(`group-${group.id}`, group.friendly_name, undefined, 'wifi');
     if (!this.validateDevice([group.friendly_name, `group-${group.id}`], true)) {
       return undefined;
@@ -733,6 +747,28 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
       this.log.error(`Error registering group ${gn}${group.friendly_name}${er} ID: ${group.id}: ${getErrorMessage(error)}`);
     }
     return matterGroup;
+  }
+
+  private satisfiesFeatureFilter(features: string[]): boolean {
+    const { filterByFeature } = this.config;
+    if (filterByFeature.length === 0) return true;
+    return features.some((feature) => filterByFeature.includes(feature));
+  }
+
+  private getGroupFeatures(group: BridgeGroup): string[] {
+    const members = this.z2mBridgeDevices?.filter((device) => group.members.some((member) => member.ieee_address === device.ieee_address)) ?? [];
+    return members.flatMap((device) => this.getDeviceFeatures(device));
+  }
+
+  private getDeviceFeatures(device: BridgeDevice): string[] {
+    const features: string[] = [];
+    for (const expose of device.definition?.exposes ?? []) {
+      for (const { name, property } of [expose, ...(expose.features ?? [])]) {
+        if (name) features.push(name);
+        if (property) features.push(property);
+      }
+    }
+    return features;
   }
 
   private async unregisterZigbeeEntity(friendly_name: string): Promise<void> {
