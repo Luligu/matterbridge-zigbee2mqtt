@@ -1,8 +1,8 @@
 /**
  * badges.mjs
- * Version: 1.0.0
+ * Version: 1.0.1
  *
- * Updates the shields.io endpoint badge (npm-zigbee2mqtt.json) stored in a GitHub gist with the
+ * Updates the shields.io endpoint badge (npm-<package name>.json) stored in a GitHub gist with the
  * all-time npm downloads of the package in ../package.json, formatted with one decimal (e.g. 1.1M).
  *
  * Usage:
@@ -11,11 +11,28 @@
  *   node scripts/badges.mjs [--dry-run|-n]
  *
  * Env:
- *   GIST_ID      Id of the gist holding npm-zigbee2mqtt.json (required)
+ *   GIST_ID      Id of the gist holding npm-<package name>.json (required)
  *   GIST_TOKEN   Classic personal access token with the `gist` scope (optional, default the GitHub CLI token from `gh auth token`)
  *
  * Requirements:
  *   Node.js 18+ (for global fetch)
+ *
+ * To switch on the daily badge in a repository (the `Update badges` workflow, .github/workflows/badges.yml, runs this script):
+ *   1. Create a public gist with a file named npm-<package name>.json (scope joined by a dash: @scope/name gives npm-scope-name.json),
+ *      with any valid content such as {}, e.g. `gh gist create --public npm-<package name>.json`. Several repositories can share one gist,
+ *      since every package writes its own file.
+ *   2. Set the repository variable GIST_ID to the id of the gist (the last part of its url):
+ *      `gh variable set GIST_ID --repo <owner>/<repo> --body <gist id>`.
+ *   3. Add the repository secret GIST_TOKEN, a classic personal access token with only the `gist` scope:
+ *      `gh secret set GIST_TOKEN --repo <owner>/<repo>`. A secret cannot be read back, so it cannot be copied between repositories.
+ *   4. Push the workflow and this script to the default branch, then run `Update badges` once from the Actions tab (a workflow can be
+ *      dispatched only when its file is on the default branch) and check that the gist file holds the real total.
+ *   5. In README.md and CHANGELOG.md replace the npm downloads badge with the gist endpoint badge (the badge shows the old value until
+ *      shields.io and the GitHub image proxy refresh their cache, about 5 minutes):
+ *      [![npm downloads](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/<owner>/<gist id>/raw/npm-<package name>.json)](https://www.npmjs.com/package/<package name>)
+ *   A package that is never published (private, or without the publish workflow) has no downloads: do not add the workflow there.
+ *
+ * To test locally: GIST_ID=<gist id> node scripts/badges.mjs --dry-run (add GIST_TOKEN or log in with `gh auth login` to write the gist).
  *
  * The script runs only when executed directly. Importing it exposes `main` without side effects.
  */
@@ -28,10 +45,18 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const scriptVersion = '1.0.0';
+const scriptVersion = '1.0.1';
 
-/** File of the gist holding the endpoint badge. */
-const badgeFile = 'npm-zigbee2mqtt.json';
+/**
+ * Get the name of the gist file holding the endpoint badge of a package: `npm-<package name>.json`,
+ * with the scope of a scoped package joined by a dash (`@scope/name` gives `npm-scope-name.json`).
+ *
+ * @param {string} pkgName - NPM package name.
+ * @returns {string} The gist file name.
+ */
+export function badgeFileName(pkgName) {
+  return `npm-${pkgName.replace(/^@/, '').replaceAll('/', '-')}.json`;
+}
 
 /** The npm downloads API answers for at most 18 months per request, so the total is summed over chunks of this many days. */
 const chunkDays = 540;
@@ -49,7 +74,7 @@ function usage() {
   return [
     'Usage: node scripts/badges.mjs [--dry-run|-n]',
     '',
-    `Update the ${badgeFile} shields.io endpoint badge in the gist GIST_ID,`,
+    'Update the npm-<package name>.json shields.io endpoint badge of the package in ../package.json in the gist GIST_ID,',
     'authenticating with GIST_TOKEN or, when not set, the GitHub CLI token.',
     '',
     '  --dry-run, -n  Print the badge without updating the gist',
@@ -76,7 +101,7 @@ function sleep(ms) {
  */
 async function fetchJson(url) {
   for (let attempt = 0; attempt < 6; attempt++) {
-    const res = await fetch(url, { headers: { 'accept': 'application/json', 'user-agent': 'matterbridge-zigbee2mqtt-badges' } });
+    const res = await fetch(url, { headers: { 'accept': 'application/json', 'user-agent': 'npm-badges' } });
     if (res.ok) return await res.json();
     if (res.status !== 429) {
       const text = await res.text().catch(() => '');
@@ -164,7 +189,7 @@ async function updateGist(gistId, token, files) {
       'accept': 'application/vnd.github+json',
       'authorization': `Bearer ${token}`,
       'content-type': 'application/json',
-      'user-agent': 'matterbridge-zigbee2mqtt-badges',
+      'user-agent': 'npm-badges',
       'x-github-api-version': '2022-11-28',
     },
     body: JSON.stringify(body),
@@ -205,9 +230,10 @@ async function updateBadges(pkgPath, dryRun) {
   if (!dryRun && !token) throw new Error('Set GIST_TOKEN or log in with the GitHub CLI (gh auth login), or use --dry-run');
 
   const downloads = await fetchTotalDownloads(pkg.name);
+  const badgeFile = badgeFileName(pkg.name);
   const files = { [badgeFile]: badge('downloads', downloads) };
 
-  console.log(`npm ${pkg.name}: ${downloads} downloads -> ${files[badgeFile].message}`);
+  console.log(`npm ${pkg.name}: ${downloads} downloads -> ${files[badgeFile].message} (${badgeFile})`);
 
   if (dryRun || !token) {
     console.log('[dry-run] Gist not updated');
