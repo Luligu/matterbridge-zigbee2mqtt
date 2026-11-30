@@ -32,9 +32,7 @@ export function mockEntityMqtt(): {
     console.log(`Mocked publish called with topic: ${topic}, subTopic: ${subTopic}, message: ${message}`);
   });
 
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- expose the protected method to the test spy
-  const entityPrototype = ZigbeeEntity.prototype as unknown as { publishCommand(command: string, entityName: string, payload: Payload): void };
-  const publishCommandSpy = vi.spyOn(entityPrototype, 'publishCommand').mockImplementation((command, entityName, payload) => {
+  const publishCommandSpy = vi.spyOn(ZigbeeEntity.prototype, 'publishCommand').mockImplementation((command, entityName, payload) => {
     console.log(`Mocked ZigbeeEntity publish called: command: ${command}, entityName: ${entityName}, payload: ${debugStringify(payload)}`);
   });
 

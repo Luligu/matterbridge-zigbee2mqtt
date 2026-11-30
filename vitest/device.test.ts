@@ -26,8 +26,18 @@ import {
   pump,
   waterValve,
 } from 'matterbridge';
-import { CYAN, db, debugStringify, LogLevel, rs } from 'matterbridge/logger';
-import { AirQuality, ColorControl, DoorLock, PowerSource, SmokeCoAlarm, Thermostat, ValveConfigurationAndControl, WindowCovering } from 'matterbridge/matter/clusters';
+import { db, debugStringify, hk, idn, LogLevel, rs } from 'matterbridge/logger';
+import {
+  AirQuality,
+  ColorControl,
+  DoorLock,
+  LevelControl,
+  PowerSource,
+  SmokeCoAlarm,
+  Thermostat,
+  ValveConfigurationAndControl,
+  WindowCovering,
+} from 'matterbridge/matter/clusters';
 import {
   addDevice,
   aggregator,
@@ -113,7 +123,7 @@ describe('Test ZigbeeDevice', () => {
       platform.config.postfix = postfix;
     });
     expect(entity.serial).toBe(z2mDevice.ieee_address);
-    (entity as any).cachePublishTimeoutTime = 1;
+    entity.publishCache.cachePublishTimeoutTime = 1;
     expect(entity).toBeDefined();
     expect(entity.entityName).toBe(friendlyName);
     const device = entity.bridgedDevice;
@@ -132,63 +142,51 @@ describe('Test ZigbeeDevice', () => {
     // Test commands from the controller
 
     vi.clearAllMocks();
+    const commandTarget = `device ${idn}${friendlyName}${rs}${db} endpoint ${entity.eidn}${device.maybeId}${db}:${entity.eidn}${device.maybeNumber}${db}`;
     await invokeBehaviorCommand(device, 'Identify', 'identify', { identifyTime: 3 });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
-      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command identify called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
+      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}identify${db}.${hk}identify${db} (3s) executed for ${commandTarget}`);
     }, waitOptions);
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Identify command executed for ${friendlyName} (3s)`);
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'OnOff', 'on');
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}onOff${db}.${hk}on${db} executed for ${commandTarget}`);
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(true);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command on called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(publishCommandSpy).toHaveBeenCalledWith('on', friendlyName, { state: 'ON' });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'OnOff', 'off');
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}onOff${db}.${hk}off${db} executed for ${commandTarget}`);
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(false);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command off called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(publishCommandSpy).toHaveBeenCalledWith('off', friendlyName, { state: 'OFF' });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'OnOff', 'toggle');
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}onOff${db}.${hk}on${db} executed for ${commandTarget}`);
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(true);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command toggle called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(publishCommandSpy).toHaveBeenCalledWith('on', friendlyName, { state: 'ON' });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     // Test updates from Z2M
     let payload: Payload;
-    clearTimeout((entity as any).cachePublishTimeout);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
+    clearTimeout(entity.publishCache.cachePublishTimeout);
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
 
     vi.clearAllMocks();
     payload = { state: 'OFF' };
@@ -235,7 +233,7 @@ describe('Test ZigbeeDevice', () => {
     expect(z2mDevice).toBeDefined();
     if (!z2mDevice) throw new Error('Z2M Device not found');
     const entity = await ZigbeeDevice.create(platform, z2mDevice);
-    (entity as any).cachePublishTimeoutTime = 1;
+    entity.publishCache.cachePublishTimeoutTime = 1;
     expect(entity).toBeDefined();
     expect(entity.entityName).toBe(friendlyName);
     const device = entity.bridgedDevice;
@@ -273,102 +271,82 @@ describe('Test ZigbeeDevice', () => {
     // Test commands for ch1 from the controller
 
     vi.clearAllMocks();
-    await invokeBehaviorCommand(ch1, 'OnOff', 'on');
+    const childLogLevel = ch1.log.logLevel;
+    ch1.log.logLevel = LogLevel.INFO;
+    try {
+      await invokeBehaviorCommand(ch1, 'OnOff', 'on');
+    } finally {
+      ch1.log.logLevel = childLogLevel;
+    }
+    const childCommandTarget = `device ${idn}${friendlyName}${rs}${db} endpoint ${entity.eidn}${ch1.maybeId}${db}:${entity.eidn}${ch1.maybeNumber}${db}`;
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}onOff${db}.${hk}on${db} executed for ${childCommandTarget}`);
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(ch1.getAttribute('OnOff', 'onOff')).toBe(true);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command on called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(publishCommandSpy).toHaveBeenCalledWith('on', friendlyName, { state_l1: 'ON' });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(ch1, 'OnOff', 'off');
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}onOff${db}.${hk}off${db} executed for ${childCommandTarget}`);
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(ch1.getAttribute('OnOff', 'onOff')).toBe(false);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command off called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(publishCommandSpy).toHaveBeenCalledWith('off', friendlyName, { state_l1: 'OFF' });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(ch1, 'OnOff', 'toggle');
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}onOff${db}.${hk}on${db} executed for ${childCommandTarget}`);
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(ch1.getAttribute('OnOff', 'onOff')).toBe(true);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command toggle called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(publishCommandSpy).toHaveBeenCalledWith('on', friendlyName, { state_l1: 'ON' });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     // Test commands for ch2 from the controller
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(ch2, 'OnOff', 'on');
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(ch2.getAttribute('OnOff', 'onOff')).toBe(true);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command on called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(publishCommandSpy).toHaveBeenCalledWith('on', friendlyName, { state_l2: 'ON' });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(ch2, 'OnOff', 'off');
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(ch2.getAttribute('OnOff', 'onOff')).toBe(false);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command off called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(publishCommandSpy).toHaveBeenCalledWith('off', friendlyName, { state_l2: 'OFF' });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(ch2, 'OnOff', 'toggle');
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(ch2.getAttribute('OnOff', 'onOff')).toBe(true);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command toggle called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(publishCommandSpy).toHaveBeenCalledWith('on', friendlyName, { state_l2: 'ON' });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     // Test updates from Z2M for ch1 ch2
     let payload: Payload;
-    clearTimeout((entity as any).cachePublishTimeout);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
+    clearTimeout(entity.publishCache.cachePublishTimeout);
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
 
     vi.clearAllMocks();
     payload = { state_l1: 'OFF', state_l2: 'OFF', energy: 123.4, voltage: 230, power: 0, current: 0 };
@@ -411,7 +389,7 @@ describe('Test ZigbeeDevice', () => {
     expect(z2mDevice).toBeDefined();
     if (!z2mDevice) throw new Error('Z2M Device not found');
     const entity = await ZigbeeDevice.create(platform, z2mDevice);
-    (entity as any).cachePublishTimeoutTime = 1;
+    entity.publishCache.cachePublishTimeoutTime = 1;
     expect(entity).toBeDefined();
     expect(entity.entityName).toBe(friendlyName);
     const device = entity.bridgedDevice;
@@ -437,19 +415,22 @@ describe('Test ZigbeeDevice', () => {
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'Identify', 'identify', { identifyTime: 3 });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
-      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command identify called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
+      expect(loggerLogSpy).toHaveBeenCalledWith(
+        LogLevel.DEBUG,
+        `Command ${hk}identify${db}.${hk}identify${db} (3s) executed for device ${idn}${friendlyName}${rs}${db} endpoint ${entity.eidn}${device.maybeId}${db}:${entity.eidn}${device.maybeNumber}${db}`,
+      );
     }, waitOptions);
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'WindowCovering', 'upOrOpen');
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('WindowCovering', 'currentPositionLiftPercent100ths')).toBe(0);
       expect(device.getAttribute('WindowCovering', 'targetPositionLiftPercent100ths')).toBe(0);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command upOrOpen called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
     expect(publishCommandSpy).toHaveBeenCalledWith('upOrOpen', friendlyName, { state: 'OPEN' });
     // await device.setAttribute('WindowCovering', 'currentPositionLiftPercent100ths', 0);
@@ -457,12 +438,12 @@ describe('Test ZigbeeDevice', () => {
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'WindowCovering', 'downOrClose');
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('WindowCovering', 'currentPositionLiftPercent100ths')).toBe(10000);
       expect(device.getAttribute('WindowCovering', 'targetPositionLiftPercent100ths')).toBe(10000);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command downOrClose called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
     expect(publishCommandSpy).toHaveBeenCalledWith('downOrClose', friendlyName, { state: 'CLOSE' });
     // await device.setAttribute('WindowCovering', 'currentPositionLiftPercent100ths', 10000);
@@ -470,12 +451,12 @@ describe('Test ZigbeeDevice', () => {
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'WindowCovering', 'goToLiftPercentage', { liftPercent100thsValue: 5000 });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('WindowCovering', 'currentPositionLiftPercent100ths')).toBe(5000);
       expect(device.getAttribute('WindowCovering', 'targetPositionLiftPercent100ths')).toBe(5000);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(loggerLogSpy).toHaveBeenCalledWith(
       LogLevel.DEBUG,
       expect.stringContaining(`Command goToLiftPercentage called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`),
@@ -486,7 +467,7 @@ describe('Test ZigbeeDevice', () => {
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'WindowCovering', 'stopMotion');
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('WindowCovering', 'operationalStatus')).toEqual({
         global: WindowCovering.MovementStatus.Stopped,
         lift: WindowCovering.MovementStatus.Stopped,
@@ -494,16 +475,16 @@ describe('Test ZigbeeDevice', () => {
       expect(device.getAttribute('WindowCovering', 'currentPositionLiftPercent100ths')).toBe(5000);
       expect(device.getAttribute('WindowCovering', 'targetPositionLiftPercent100ths')).toBe(5000);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command stopMotion called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
     expect(publishCommandSpy).toHaveBeenCalledWith('stopMotion', friendlyName, { state: 'STOP' });
 
     // Test updates from Z2M
     let payload: Payload;
-    clearTimeout((entity as any).cachePublishTimeout);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
+    clearTimeout(entity.publishCache.cachePublishTimeout);
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
 
     vi.clearAllMocks();
     payload = { position: 0 };
@@ -598,7 +579,7 @@ describe('Test ZigbeeDevice', () => {
     expect(z2mDevice).toBeDefined();
     if (!z2mDevice) throw new Error('Z2M Device not found');
     const entity = await ZigbeeDevice.create(platform, z2mDevice as unknown as BridgeDevice);
-    (entity as any).cachePublishTimeoutTime = 1;
+    entity.publishCache.cachePublishTimeoutTime = 1;
     expect(entity).toBeDefined();
     expect(entity.entityName).toBe(friendlyName);
     const device = entity.bridgedDevice;
@@ -633,17 +614,17 @@ describe('Test ZigbeeDevice', () => {
     // Test commands from the controller
     vi.clearAllMocks();
     await device.invokeBehaviorCommand('doorLock', 'lockDoor', {});
-    await vi.waitFor(() => expect((entity as any).cachePublishTimeout).toBeUndefined(), waitOptions); // Wait for the cachePublish timeout
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
+    await vi.waitFor(() => expect(entity.publishCache.cachePublishTimeout).toBeUndefined(), waitOptions); // Wait for the publish timeout
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining(`Command lockDoor called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
     expect(publishCommandSpy).toHaveBeenCalledWith('lockDoor', friendlyName, { state: 'LOCK' });
 
     vi.clearAllMocks();
     await device.invokeBehaviorCommand('doorLock', 'unlockDoor', {});
-    await vi.waitFor(() => expect((entity as any).cachePublishTimeout).toBeUndefined(), waitOptions); // Wait for the cachePublish timeout
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
+    await vi.waitFor(() => expect(entity.publishCache.cachePublishTimeout).toBeUndefined(), waitOptions); // Wait for the publish timeout
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining(`Command unlockDoor called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
     expect(publishCommandSpy).toHaveBeenCalledWith('unlockDoor', friendlyName, { state: 'UNLOCK' });
 
@@ -675,7 +656,7 @@ describe('Test ZigbeeDevice', () => {
     expect(z2mDevice).toBeDefined();
     if (!z2mDevice) throw new Error('Z2M Device not found');
     const entity = await ZigbeeDevice.create(platform, z2mDevice as unknown as BridgeDevice);
-    (entity as any).cachePublishTimeoutTime = 1;
+    entity.publishCache.cachePublishTimeoutTime = 1;
     expect(entity).toBeDefined();
     expect(entity.entityName).toBe(friendlyName);
     const device = entity.bridgedDevice;
@@ -736,9 +717,9 @@ describe('Test ZigbeeDevice', () => {
     // Test commands from the controller
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'Thermostat', 'setpointRaiseLower', { mode: Thermostat.SetpointRaiseLowerMode.Both, amount: 100 });
-    await vi.waitFor(() => expect((entity as any).cachePublishTimeout).toBeUndefined(), waitOptions); // Wait for the cachePublish timeout
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
+    await vi.waitFor(() => expect(entity.publishCache.cachePublishTimeout).toBeUndefined(), waitOptions); // Wait for the publish timeout
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(loggerDebugSpy).toHaveBeenCalledWith(
       expect.stringContaining(`Command setpointRaiseLower called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`),
       expect.anything(),
@@ -774,7 +755,7 @@ describe('Test ZigbeeDevice', () => {
     await invokeSubscribeHandler(device, 'Thermostat', 'occupiedHeatingSetpoint', 2000, 2200);
     await invokeSubscribeHandler(device, 'Thermostat', 'occupiedCoolingSetpoint', 2000, 2200);
     expect(publishCommandSpy).toHaveBeenCalledTimes(5);
-    await vi.waitFor(() => expect((entity as any).noUpdate).toBe(false), waitOptions); // Wait for the thermostat noUpdate reset timeouts
+    await vi.waitFor(() => expect(entity.publishCache.noUpdate).toBe(false), waitOptions); // Wait for the thermostat noUpdate reset timeouts
 
     entity.destroy();
   });
@@ -785,7 +766,7 @@ describe('Test ZigbeeDevice', () => {
     expect(z2mDevice).toBeDefined();
     if (!z2mDevice) throw new Error('Z2M Device not found');
     const entity = await ZigbeeDevice.create(platform, z2mDevice as BridgeDevice);
-    (entity as any).cachePublishTimeoutTime = 1;
+    entity.publishCache.cachePublishTimeoutTime = 1;
     expect(entity).toBeDefined();
     expect(entity.entityName).toBe(friendlyName);
     const device = entity.bridgedDevice;
@@ -806,120 +787,87 @@ describe('Test ZigbeeDevice', () => {
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'Identify', 'identify', { identifyTime: 3 });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
-      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command identify called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
+      expect(loggerLogSpy).toHaveBeenCalledWith(
+        LogLevel.DEBUG,
+        `Command ${hk}identify${db}.${hk}identify${db} (3s) executed for device ${idn}${friendlyName}${rs}${db} endpoint ${entity.eidn}${device.maybeId}${db}:${entity.eidn}${device.maybeNumber}${db}`,
+      );
     }, waitOptions);
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'OnOff', 'on');
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(true);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command on called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(
-        `Set attributes called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} colorMode ${CYAN}Brightness${db} payload ${debugStringify({ brightness: 254 })}`,
-      ),
-    );
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(publishCommandSpy).toHaveBeenCalledWith('on', friendlyName, { brightness: 254, state: 'ON' });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'OnOff', 'off');
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(false);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command off called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(publishCommandSpy).toHaveBeenCalledWith('off', friendlyName, { state: 'OFF' });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'OnOff', 'toggle');
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(true);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command toggle called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(
-        `Set attributes called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} colorMode ${CYAN}Brightness${db} payload ${debugStringify({ brightness: 254 })}`,
-      ),
-    );
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(publishCommandSpy).toHaveBeenCalledWith('on', friendlyName, { brightness: 254, state: 'ON' });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevel', { level: 128, transitionTime: 10, optionsMask: 1, optionsOverride: 1 });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(true);
       expect(device.getAttribute('LevelControl', 'currentLevel')).toBe(128);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToLevel called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
-    expect(publishCommandSpy).toHaveBeenCalledWith('moveToLevel', friendlyName, { brightness: 128, transition: 1 });
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(loggerLogSpy).toHaveBeenCalledWith(
       LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
+      expect.stringContaining(`Command ${hk}levelControl${db}.${hk}moveToLevel${db} called for device ${idn}${friendlyName}${rs}${db}`),
     );
+    expect(publishCommandSpy).toHaveBeenCalledWith('moveToLevel', friendlyName, { brightness: 128, transition: 1 });
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevelWithOnOff', { level: 200, transitionTime: 10, optionsMask: 1, optionsOverride: 1 });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(true);
       expect(device.getAttribute('LevelControl', 'currentLevel')).toBe(200);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(loggerLogSpy).toHaveBeenCalledWith(
       LogLevel.DEBUG,
-      expect.stringContaining(`Command moveToLevelWithOnOff called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`),
+      expect.stringContaining(`Command ${hk}levelControl${db}.${hk}moveToLevelWithOnOff${db} called for device ${idn}${friendlyName}${rs}${db}`),
     );
     expect(publishCommandSpy).toHaveBeenCalledWith('moveToLevelWithOnOff', friendlyName, { brightness: 200, transition: 1 });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevelWithOnOff', { level: 1, transitionTime: 10, optionsMask: 1, optionsOverride: 1 });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(false);
       expect(device.getAttribute('LevelControl', 'currentLevel')).toBe(1);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(loggerLogSpy).toHaveBeenCalledWith(
       LogLevel.DEBUG,
-      expect.stringContaining(`Command moveToLevelWithOnOff called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`),
+      expect.stringContaining(`Command ${hk}levelControl${db}.${hk}moveToLevelWithOnOff${db} called for device ${idn}${friendlyName}${rs}${db}`),
     );
     expect(publishCommandSpy).toHaveBeenCalledWith('moveToLevelWithOnOff', friendlyName, { state: 'OFF', transition: 1 });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevelWithOnOff', { level: 100, transitionTime: null, optionsMask: 1, optionsOverride: 1 });
     expect(device.getAttribute('OnOff', 'onOff')).toBe(true);
@@ -927,9 +875,9 @@ describe('Test ZigbeeDevice', () => {
 
     // Test updates from Z2M
     let payload: Payload;
-    clearTimeout((entity as any).cachePublishTimeout);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
+    clearTimeout(entity.publishCache.cachePublishTimeout);
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
 
     vi.clearAllMocks();
     payload = { state: 'OFF' };
@@ -963,7 +911,7 @@ describe('Test ZigbeeDevice', () => {
     expect(z2mDevice).toBeDefined();
     if (!z2mDevice) throw new Error('Z2M Device not found');
     const entity = await ZigbeeDevice.create(platform, z2mDevice as BridgeDevice);
-    (entity as any).cachePublishTimeoutTime = 1;
+    entity.publishCache.cachePublishTimeoutTime = 1;
     expect(entity).toBeDefined();
     expect(entity.entityName).toBe(friendlyName);
     const device = entity.bridgedDevice;
@@ -984,144 +932,107 @@ describe('Test ZigbeeDevice', () => {
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'Identify', 'identify', { identifyTime: 3 });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
-      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command identify called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
+      expect(loggerLogSpy).toHaveBeenCalledWith(
+        LogLevel.DEBUG,
+        `Command ${hk}identify${db}.${hk}identify${db} (3s) executed for device ${idn}${friendlyName}${rs}${db} endpoint ${entity.eidn}${device.maybeId}${db}:${entity.eidn}${device.maybeNumber}${db}`,
+      );
     }, waitOptions);
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'OnOff', 'on');
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(true);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command on called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(
-        `Set attributes called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} colorMode ${CYAN}CurrentHueAndCurrentSaturation${db} payload ${debugStringify({ brightness: 254, color: { h: 0, s: 0 } })}`,
-      ),
-    );
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(publishCommandSpy).toHaveBeenCalledWith('on', friendlyName, { brightness: 254, color: { h: 0, s: 0 }, state: 'ON' });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'OnOff', 'off');
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(false);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command off called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(publishCommandSpy).toHaveBeenCalledWith('off', friendlyName, { state: 'OFF' });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'OnOff', 'toggle');
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(true);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command toggle called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(
-        `Set attributes called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} colorMode ${CYAN}CurrentHueAndCurrentSaturation${db} payload ${debugStringify({ brightness: 254, color: { h: 0, s: 0 } })}`,
-      ),
-    );
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(publishCommandSpy).toHaveBeenCalledWith('on', friendlyName, { brightness: 254, color: { h: 0, s: 0 }, state: 'ON' });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevel', { level: 128, transitionTime: 10, optionsMask: 1, optionsOverride: 1 });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(true);
       expect(device.getAttribute('LevelControl', 'currentLevel')).toBe(128);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToLevel called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`));
-    expect(publishCommandSpy).toHaveBeenCalledWith('moveToLevel', friendlyName, { brightness: 128, transition: 1 });
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(loggerLogSpy).toHaveBeenCalledWith(
       LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
+      expect.stringContaining(`Command ${hk}levelControl${db}.${hk}moveToLevel${db} called for device ${idn}${friendlyName}${rs}${db}`),
     );
+    expect(publishCommandSpy).toHaveBeenCalledWith('moveToLevel', friendlyName, { brightness: 128, transition: 1 });
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevelWithOnOff', { level: 200, transitionTime: 10, optionsMask: 1, optionsOverride: 1 });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(true);
       expect(device.getAttribute('LevelControl', 'currentLevel')).toBe(200);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(loggerLogSpy).toHaveBeenCalledWith(
       LogLevel.DEBUG,
-      expect.stringContaining(`Command moveToLevelWithOnOff called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`),
+      expect.stringContaining(`Command ${hk}levelControl${db}.${hk}moveToLevelWithOnOff${db} called for device ${idn}${friendlyName}${rs}${db}`),
     );
     expect(publishCommandSpy).toHaveBeenCalledWith('moveToLevelWithOnOff', friendlyName, { brightness: 200, transition: 1 });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevelWithOnOff', { level: 1, transitionTime: 10, optionsMask: 1, optionsOverride: 1 });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(false);
       expect(device.getAttribute('LevelControl', 'currentLevel')).toBe(1);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(loggerLogSpy).toHaveBeenCalledWith(
       LogLevel.DEBUG,
-      expect.stringContaining(`Command moveToLevelWithOnOff called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`),
+      expect.stringContaining(`Command ${hk}levelControl${db}.${hk}moveToLevelWithOnOff${db} called for device ${idn}${friendlyName}${rs}${db}`),
     );
     expect(publishCommandSpy).toHaveBeenCalledWith('moveToLevelWithOnOff', friendlyName, { state: 'OFF', transition: 1 });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevelWithOnOff', { level: 100, transitionTime: null, optionsMask: 1, optionsOverride: 1 });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(true);
       expect(device.getAttribute('LevelControl', 'currentLevel')).toBe(100);
     }, waitOptions);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
     expect(loggerLogSpy).toHaveBeenCalledWith(
       LogLevel.DEBUG,
-      expect.stringContaining(`Command moveToLevelWithOnOff called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`),
+      expect.stringContaining(`Command ${hk}levelControl${db}.${hk}moveToLevelWithOnOff${db} called for device ${idn}${friendlyName}${rs}${db}`),
     );
     expect(publishCommandSpy).toHaveBeenCalledWith('moveToLevelWithOnOff', friendlyName, { state: 'ON', brightness: 100, color: { h: 0, s: 0 } });
-    expect(loggerLogSpy).toHaveBeenCalledWith(
-      LogLevel.DEBUG,
-      expect.stringContaining(`No update for 2 seconds to allow the device ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db} to update its state`),
-    );
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'ColorControl', 'moveToColorTemperature', { colorTemperatureMireds: 200, transitionTime: null, optionsMask: 1, optionsOverride: 1 });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('ColorControl', 'colorMode')).toBe(ColorControl.ColorMode.ColorTemperatureMireds);
       expect(device.getAttribute('ColorControl', 'colorTemperatureMireds')).toBe(200);
       expect(publishCommandSpy).toHaveBeenCalledWith('moveToColorTemperature', friendlyName, { color_temp: 200 });
@@ -1139,13 +1050,13 @@ describe('Test ZigbeeDevice', () => {
       optionsOverride: 1,
     });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(publishCommandSpy).toHaveBeenCalledWith('moveToColorTemperature', friendlyName, { color: { r: fallbackRgb.r, g: fallbackRgb.g, b: fallbackRgb.b } });
       expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining(`but color_temp property is not available. Converting ${fallbackMireds} to RGB`));
     }, waitOptions);
     if (colorTempMap) (entity as any).propertyMap.set('color_temp', colorTempMap);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
 
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'ColorControl', 'moveToHue', {
@@ -1156,7 +1067,7 @@ describe('Test ZigbeeDevice', () => {
       optionsOverride: 1,
     });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('ColorControl', 'colorMode')).toBe(ColorControl.ColorMode.CurrentHueAndCurrentSaturation);
       expect(device.getAttribute('ColorControl', 'currentHue')).toBe(150);
       expect(publishCommandSpy).toHaveBeenCalledWith('moveToHue', friendlyName, { color: { h: 213, s: 0 } });
@@ -1166,7 +1077,7 @@ describe('Test ZigbeeDevice', () => {
     // oxfmt-ignore
     await invokeBehaviorCommand(device, 'ColorControl', 'moveToSaturation', { saturation: 80, transitionTime: null, optionsMask: 1, optionsOverride: 1 });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('ColorControl', 'colorMode')).toBe(ColorControl.ColorMode.CurrentHueAndCurrentSaturation);
       expect(device.getAttribute('ColorControl', 'currentSaturation')).toBe(80);
       expect(publishCommandSpy).toHaveBeenCalledWith('moveToSaturation', friendlyName, { color: { h: 213, s: 31 } });
@@ -1176,7 +1087,7 @@ describe('Test ZigbeeDevice', () => {
     // oxfmt-ignore
     await invokeBehaviorCommand(device, 'ColorControl', 'moveToHueAndSaturation', { hue: 130, saturation: 70, transitionTime: 10, optionsMask: 1, optionsOverride: 1 });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('ColorControl', 'colorMode')).toBe(ColorControl.ColorMode.CurrentHueAndCurrentSaturation);
       expect(device.getAttribute('ColorControl', 'currentHue')).toBe(130);
       expect(device.getAttribute('ColorControl', 'currentSaturation')).toBe(70);
@@ -1186,7 +1097,7 @@ describe('Test ZigbeeDevice', () => {
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'ColorControl', 'moveToColor', { colorX: 32000, colorY: 30000, transitionTime: 10, optionsMask: 1, optionsOverride: 1 });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('ColorControl', 'colorMode')).toBe(ColorControl.ColorMode.CurrentXAndCurrentY);
       expect(device.getAttribute('ColorControl', 'currentX')).toBe(32000);
       expect(device.getAttribute('ColorControl', 'currentY')).toBe(30000);
@@ -1197,21 +1108,21 @@ describe('Test ZigbeeDevice', () => {
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'OnOff', 'off');
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(publishCommandSpy).toHaveBeenCalledWith('off', friendlyName, { state: 'OFF' });
     }, waitOptions);
     await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevel', { level: 160, transitionTime: null, optionsMask: executeTrue, optionsOverride: executeTrue });
     // oxfmt-ignore
     await invokeBehaviorCommand(device, 'ColorControl', 'moveToColorTemperature', { colorTemperatureMireds: 350, transitionTime: null, optionsMask: executeTrue, optionsOverride: executeTrue });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(false);
       expect(device.getAttribute('LevelControl', 'currentLevel')).toBe(160);
       expect(device.getAttribute('ColorControl', 'colorTemperatureMireds')).toBe(350);
     }, waitOptions);
     await invokeBehaviorCommand(device, 'OnOff', 'on');
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(true);
       expect(device.getAttribute('LevelControl', 'currentLevel')).toBe(160);
       expect(device.getAttribute('ColorControl', 'colorMode')).toBe(ColorControl.ColorMode.ColorTemperatureMireds);
@@ -1222,14 +1133,14 @@ describe('Test ZigbeeDevice', () => {
     // Turn the light off and test that moveToLevel and moveToHueAndSaturation commands remember their state
     await invokeBehaviorCommand(device, 'OnOff', 'off');
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(publishCommandSpy).toHaveBeenCalledWith('off', friendlyName, { state: 'OFF' });
     }, waitOptions);
     await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevel', { level: 135, transitionTime: null, optionsMask: executeTrue, optionsOverride: executeTrue });
     // oxfmt-ignore
     await invokeBehaviorCommand(device, 'ColorControl', 'moveToHueAndSaturation', { hue: 125, saturation: 40, transitionTime: null, optionsMask: executeTrue, optionsOverride: executeTrue });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(false);
       expect(device.getAttribute('LevelControl', 'currentLevel')).toBe(135);
       expect(device.getAttribute('ColorControl', 'colorMode')).toBe(ColorControl.ColorMode.CurrentHueAndCurrentSaturation);
@@ -1240,7 +1151,7 @@ describe('Test ZigbeeDevice', () => {
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'OnOff', 'on');
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(true);
       expect(device.getAttribute('LevelControl', 'currentLevel')).toBe(135);
       expect(device.getAttribute('ColorControl', 'colorMode')).toBe(ColorControl.ColorMode.CurrentHueAndCurrentSaturation);
@@ -1254,14 +1165,14 @@ describe('Test ZigbeeDevice', () => {
     // Turn the light off and test that moveToLevel and moveToColor commands remember their state
     await invokeBehaviorCommand(device, 'OnOff', 'off');
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(publishCommandSpy).toHaveBeenCalledWith('off', friendlyName, { state: 'OFF' });
     }, waitOptions);
     await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevel', { level: 115, transitionTime: null, optionsMask: executeTrue, optionsOverride: executeTrue });
     // oxfmt-ignore
     await invokeBehaviorCommand(device, 'ColorControl', 'moveToColor', { colorX: 25000, colorY: 28000, transitionTime: null, optionsMask: executeTrue, optionsOverride: executeTrue });
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(false);
       expect(device.getAttribute('LevelControl', 'currentLevel')).toBe(115);
       expect(device.getAttribute('ColorControl', 'colorMode')).toBe(ColorControl.ColorMode.CurrentXAndCurrentY);
@@ -1274,7 +1185,7 @@ describe('Test ZigbeeDevice', () => {
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'OnOff', 'on');
     await vi.waitFor(() => {
-      expect((entity as any).cachePublishTimeout).toBeUndefined();
+      expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('OnOff', 'onOff')).toBe(true);
       expect(device.getAttribute('LevelControl', 'currentLevel')).toBe(115);
       expect(device.getAttribute('ColorControl', 'colorMode')).toBe(ColorControl.ColorMode.CurrentXAndCurrentY);
@@ -1289,9 +1200,9 @@ describe('Test ZigbeeDevice', () => {
 
     // Test updates from Z2M
     let payload: Payload;
-    clearTimeout((entity as any).cachePublishTimeout);
-    clearTimeout((entity as any).noUpdateTimeout);
-    (entity as any).noUpdate = false;
+    clearTimeout(entity.publishCache.cachePublishTimeout);
+    clearTimeout(entity.publishCache.noUpdateTimeout);
+    entity.publishCache.noUpdate = false;
 
     vi.clearAllMocks();
     payload = { state: 'OFF' };
@@ -1369,7 +1280,7 @@ describe('Test ZigbeeDevice', () => {
     expect(z2mDevice).toBeDefined();
     if (!z2mDevice) throw new Error('Z2M Device not found');
     const entity = await ZigbeeDevice.create(platform, z2mDevice);
-    (entity as any).cachePublishTimeoutTime = 1;
+    entity.publishCache.cachePublishTimeoutTime = 1;
     expect(entity).toBeDefined();
     expect(entity.entityName).toBe(friendlyName);
     const device = entity.bridgedDevice;
@@ -1440,7 +1351,7 @@ describe('Test ZigbeeDevice', () => {
     expect(z2mDevice).toBeDefined();
     if (!z2mDevice) throw new Error('Z2M Device not found');
     const entity = await ZigbeeDevice.create(platform, z2mDevice);
-    (entity as any).cachePublishTimeoutTime = 1;
+    entity.publishCache.cachePublishTimeoutTime = 1;
     expect(entity).toBeDefined();
     expect(entity.entityName).toBe(friendlyName);
     const device = entity.bridgedDevice;
@@ -1567,7 +1478,7 @@ describe('Test ZigbeeDevice', () => {
     'create a $title device',
     async ({ device: z2mDevice, clusters, payload, expected }) => {
       const entity = await ZigbeeDevice.create(platform, z2mDevice);
-      (entity as any).cachePublishTimeoutTime = 1;
+      entity.publishCache.cachePublishTimeoutTime = 1;
       const device = entity.bridgedDevice;
       if (!device) throw new Error('MatterbridgeEndpoint is undefined');
       expect(device.getAllClusterServerNames()).toEqual(expect.arrayContaining(clusters));
@@ -1872,7 +1783,6 @@ describe('Test ZigbeeDevice', () => {
     platform.config.outletList = ['Gledopto GL-SD-001'];
     const outlet = await ZigbeeDevice.create(platform, findDevice('Gledopto GL-SD-001'));
     platform.config.outletList = [];
-    (outlet as any).cachePublishTimeoutTime = 1;
     const outletDevice = outlet.bridgedDevice;
     if (!outletDevice) throw new Error('MatterbridgeEndpoint is undefined');
     expect(outletDevice.deviceTypes.has(dimmablePlugInUnit.code)).toBe(true);
@@ -1883,12 +1793,7 @@ describe('Test ZigbeeDevice', () => {
       expect(outletDevice.getAttribute('OnOff', 'onOff')).toBe(true);
       expect(outletDevice.getAttribute('LevelControl', 'currentLevel')).toBe(100);
     }, waitOptions);
-    // Destroy with a pending cache publish
-    (outlet as any).cachePublishTimeoutTime = 1000;
-    await invokeBehaviorCommand(outletDevice, 'OnOff', 'off');
-    expect((outlet as any).cachePublishTimeout).toBeDefined();
     outlet.destroy();
-    expect((outlet as any).cachePublishTimeout).toBeUndefined();
 
     // Color light as switch
     platform.config.switchList = ['Moes RGBCCT light bulb'];
@@ -1986,7 +1891,7 @@ describe('Test ZigbeeDevice', () => {
     vi.clearAllMocks();
     await invokeSubscribeHandler(device, 'Thermostat', 'occupiedHeatingSetpoint', 2200, 1700);
     expect(publishCommandSpy).toHaveBeenCalledWith('OccupiedHeatingSetpoint', z2mDevice.friendly_name, { occupied_heating_setpoint: 22 });
-    await vi.waitFor(() => expect((entity as any).noUpdate).toBe(false), waitOptions);
+    await vi.waitFor(() => expect(entity.publishCache.noUpdate).toBe(false), waitOptions);
 
     entity.destroy();
   });
@@ -2019,7 +1924,7 @@ describe('Test ZigbeeDevice', () => {
     vi.clearAllMocks();
     await invokeSubscribeHandler(device, 'Thermostat', 'occupiedCoolingSetpoint', 2400, 2800);
     expect(publishCommandSpy).toHaveBeenCalledWith('OccupiedCoolingSetpoint', z2mDevice.friendly_name, { occupied_cooling_setpoint: 24 });
-    await vi.waitFor(() => expect((entity as any).noUpdate).toBe(false), waitOptions);
+    await vi.waitFor(() => expect(entity.publishCache.noUpdate).toBe(false), waitOptions);
 
     entity.destroy();
   });
@@ -2050,7 +1955,7 @@ describe('Test ZigbeeDevice', () => {
     await invokeSubscribeHandler(device, 'Thermostat', 'occupiedCoolingSetpoint', 2600, 2500);
     expect(publishCommandSpy).toHaveBeenCalledWith('OccupiedHeatingSetpoint', z2mDevice.friendly_name, { current_heating_setpoint: 21 });
     expect(publishCommandSpy).toHaveBeenCalledWith('OccupiedCoolingSetpoint', z2mDevice.friendly_name, { current_heating_setpoint: 26 });
-    await vi.waitFor(() => expect((entity as any).noUpdate).toBe(false), waitOptions);
+    await vi.waitFor(() => expect(entity.publishCache.noUpdate).toBe(false), waitOptions);
 
     entity.destroy();
   });
@@ -2076,6 +1981,52 @@ describe('Test ZigbeeDevice', () => {
       config.deviceFeatureBlackList = deviceFeatureBlackList;
       registerScene.mockRestore();
       entity?.destroy();
+    }
+  });
+
+  test('should publish level commands to the targeted child endpoint', async () => {
+    const fixture = makeDevice('Child dimmer', '0x00000000000000db', [
+      {
+        type: 'light',
+        endpoint: 'l1',
+        features: [generic('state', 'binary', { property: 'state_l1' }), generic('brightness', 'numeric', { property: 'brightness_l1' })],
+      },
+      generic('transition'),
+    ]);
+    const entity = await ZigbeeDevice.create(platform, fixture);
+    try {
+      const device = entity.bridgedDevice;
+      const child = device?.getChildEndpointById('l1');
+      if (!device || !child) throw new Error('Child dimmer endpoint is missing');
+      expect(await addDevice(aggregator, device)).toBe(true);
+      const options = { transitionTime: null, optionsMask: {}, optionsOverride: {} };
+
+      await invokeBehaviorCommand(child, 'LevelControl', 'moveToLevelWithOnOff', { ...options, level: 100 });
+      await vi.waitFor(
+        () => expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith('moveToLevelWithOnOff', fixture.friendly_name, { state_l1: 'ON', brightness_l1: 100 }),
+        waitOptions,
+      );
+
+      vi.clearAllMocks();
+      await invokeBehaviorCommand(child, 'LevelControl', 'moveToLevel', { ...options, level: 150 });
+      await vi.waitFor(() => expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith('moveToLevel', fixture.friendly_name, { brightness_l1: 150 }), waitOptions);
+
+      const commandOptions = { optionsMask: executeTrue, optionsOverride: executeTrue };
+      const relativeCommands = [
+        ['move', { ...commandOptions, moveMode: LevelControl.MoveMode.Down, rate: 40 }, { brightness_move_l1: -40 }],
+        ['stop', commandOptions, { brightness_move_l1: 'stop' }],
+        ['moveWithOnOff', { ...commandOptions, moveMode: LevelControl.MoveMode.Up, rate: 30 }, { brightness_move_onoff_l1: 30 }],
+        ['stopWithOnOff', commandOptions, { brightness_move_onoff_l1: 'stop' }],
+        ['step', { ...commandOptions, stepMode: LevelControl.StepMode.Up, stepSize: 20, transitionTime: 15 }, { brightness_step_l1: 20, transition: 1.5 }],
+        ['stepWithOnOff', { ...commandOptions, stepMode: LevelControl.StepMode.Down, stepSize: 15, transitionTime: 0 }, { brightness_step_onoff_l1: -15, transition: 0 }],
+      ] as const;
+      for (const [command, request, payload] of relativeCommands) {
+        publishCommandSpy.mockClear();
+        await invokeBehaviorCommand(child, LevelControl, `LevelControl.${command}`, request);
+        await vi.waitFor(() => expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith(command, fixture.friendly_name, payload), waitOptions);
+      }
+    } finally {
+      entity.destroy();
     }
   });
 

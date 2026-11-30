@@ -38,8 +38,6 @@ describe('Test ZigbeeEntity', () => {
   let matterbridge: PlatformMatterbridge;
   let platform: ZigbeePlatform;
 
-  const waitOptions = { interval: 5, timeout: 2000 };
-
   beforeAll(async () => {
     await createTestEnvironment();
     await createServerNode(MATTER_PORT);
@@ -83,7 +81,7 @@ describe('Test ZigbeeEntity', () => {
   test('MESSAGE update skips when noUpdate is set', () => {
     const entity = new ZigbeeEntity(platform, { id: 9002, friendly_name: 'No update entity', description: '', members: [], scenes: [] });
     entity.bridgedDevice = {} as MatterbridgeEndpoint;
-    (entity as any).noUpdate = true;
+    entity.publishCache.noUpdate = true;
 
     platform.z2m.emit('MESSAGE-No update entity', { state: 'ON' });
 
@@ -94,8 +92,8 @@ describe('Test ZigbeeEntity', () => {
   test('MESSAGE update skips only the published keys when noUpdateKeys is set', () => {
     const entity = new ZigbeeEntity(platform, { id: 9005, friendly_name: 'No update keys entity', description: '', members: [], scenes: [] });
     entity.bridgedDevice = {} as MatterbridgeEndpoint;
-    (entity as any).noUpdate = true;
-    (entity as any).noUpdateKeys = ['state'];
+    entity.publishCache.noUpdate = true;
+    entity.publishCache.noUpdateKeys = ['state'];
 
     platform.z2m.emit('MESSAGE-No update keys entity', { state: 'OFF', power: 0 });
 
@@ -113,13 +111,13 @@ describe('Test ZigbeeEntity', () => {
   test('MESSAGE update skips brightness with state OFF when the no update window strips state', () => {
     const entity = new ZigbeeEntity(platform, { id: 9006, friendly_name: 'No update off entity', description: '', members: [], scenes: [] });
     entity.bridgedDevice = {} as MatterbridgeEndpoint;
-    (entity as any).noUpdate = true;
-    (entity as any).noUpdateKeys = ['state'];
+    entity.publishCache.noUpdate = true;
+    entity.publishCache.noUpdateKeys = ['state'];
 
     // A light that fades out reports a mid-fade brightness together with state OFF right after the off command
     platform.z2m.emit('MESSAGE-No update off entity', { state: 'OFF', brightness: 25, color_temp: 455, color_mode: 'color_temp', power: 0 });
 
-    expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining('*Skipping color attributes update (state is OFF) MQTT message for accessory No update off entity'));
+    expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining('Skipping color attributes update (state is OFF) MQTT message for accessory No update off entity'));
     expect(loggerInfoSpy).toHaveBeenCalledWith(expect.stringContaining(`payload: ${debugStringify({ power: 0 })}`));
 
     vi.clearAllMocks();
@@ -130,21 +128,39 @@ describe('Test ZigbeeEntity', () => {
     entity.destroy();
   });
 
-  test('cachePublish sets and resets noUpdateKeys', async () => {
-    const entity = new ZigbeeEntity(platform, { id: 9006, friendly_name: 'Cache publish keys', description: '', members: [], scenes: [] });
-    (entity as any).cachePublishTimeoutTime = 1;
-    (entity as any).noUpdateTimeoutTime = 50;
+  test('MESSAGE update skips light attributes with state ON during the no update window after off', () => {
+    vi.useFakeTimers();
+    const entity = new ZigbeeEntity(platform, { id: 9007, friendly_name: 'No update off fade entity', description: '', members: [], scenes: [] });
+    try {
+      entity.bridgedDevice = {} as MatterbridgeEndpoint;
+      entity.publishCache.publish('off', { state: 'OFF' });
+      vi.advanceTimersByTime(100);
+      vi.clearAllMocks();
 
-    (entity as any).cachePublish('on', { state: 'ON' });
-    await vi.waitFor(() => expect((entity as any).noUpdateKeys).toEqual(['state']), waitOptions);
-    expect((entity as any).noUpdate).toBe(true);
+      // A light fading out after an off command may still report state ON with brightness 1 for a while
+      platform.z2m.emit('MESSAGE-No update off fade entity', {
+        state: 'ON',
+        brightness: 1,
+        color_temp: 455,
+        color: { x: 0.5, y: 0.4 },
+        color_mode: 'color_temp',
+        power: 0,
+      });
 
-    (entity as any).cachePublish('moveToLevel', { brightness: 100 });
-    await vi.waitFor(() => expect((entity as any).noUpdateKeys).toEqual(['state', 'brightness']), waitOptions);
+      expect(loggerDebugSpy).toHaveBeenCalledWith(
+        expect.stringContaining(`Skipping (no update) keys ${CYAN}state, brightness, color_temp, color, color_mode${db} for accessory No update off fade entity`),
+      );
+      expect(loggerInfoSpy).toHaveBeenCalledWith(expect.stringContaining(`payload: ${debugStringify({ power: 0 })}`));
 
-    await vi.waitFor(() => expect((entity as any).noUpdate).toBe(false), waitOptions);
-    expect((entity as any).noUpdateKeys).toBeUndefined();
-    entity.destroy();
+      vi.clearAllMocks();
+      platform.z2m.emit('MESSAGE-No update off fade entity', { state: 'ON', brightness: 1 });
+
+      expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining('Skipping (no update) MQTT message for accessory No update off fade entity'));
+      expect(loggerInfoSpy).not.toHaveBeenCalledWith(expect.stringContaining('MQTT message for device'));
+    } finally {
+      entity.destroy();
+      vi.useRealTimers();
+    }
   });
 
   test('add cluster helpers throw when bridged device is missing', () => {

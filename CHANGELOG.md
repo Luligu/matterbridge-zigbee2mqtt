@@ -31,19 +31,30 @@ If you like this project and find it useful, please consider giving it a star on
 
 ---
 
-## [3.3.4] - Dev branch
+## [3.4.0] - Dev branch
 
 ### Added
 
-- [zigbeeEntity]: Log executed Matter Identify commands for Zigbee devices and groups.
+- [zigbeeEntity]: Forward Matter Move, Step, and Stop commands, including their WithOnOff variants, to Zigbee2MQTT for devices and groups.
+- [zigbeeEntity]: Record handled Matter Identify, On/Off, Level Control, and Color Control commands in `matter-commands.txt` when plugin debug logging is enabled.
+- [docs]: Add CHIP Tool examples for testing Matter On/Off and Level Control commands.
 
 ### Changed
 
+- [zigbeeEntity]: Use shared subscriptions for Matter Identify, On/Off (including Toggle), MoveToLevel, and MoveToLevelWithOnOff on devices and groups.
+- [zigbeeEntity]: Extract command batching and feedback suppression into `PublishCache`.
+- [test]: Cover Matter command forwarding, child endpoint routing, and publish cache behavior.
 - [zigbeeEntity]: Split device, group, and mapping implementations into dedicated modules (`src/device.ts`, `src/group.ts`, `src/mapping.ts`).
 - [scripts]: Update `scripts/badges.mjs` to v.1.0.1: write the badge to `npm-<package name>.json` in the gist, so the script works unchanged in every repository (here `npm-matterbridge-zigbee2mqtt.json`), and document in its header the steps to switch on the badge in a repository.
 - [workflows]: Skip `.github/workflows/badges.yml` instead of failing when the `GIST_ID` variable or the `GIST_TOKEN` secret is not set.
 - [package]: Upgrade package.
 - [agents]: Update `AGENTS.md` to v.1.0.13.
+
+### Fixed
+
+- [zigbeeGroup]: Remove duplicate plugin debug logs for Matter Identify commands.
+- [zigbeeEntity]: Clamp Matter MoveToLevel and MoveToLevelWithOnOff requests to the endpoint's level bounds before forwarding them.
+- [light]: Ignore brightness and color reports for two seconds after publishing an OFF state so fade-out values do not overwrite stored Matter attributes.
 
 <a href="https://www.buymeacoffee.com/luligugithub"><img src="https://matterbridge.io/assets/bmc-button.svg" alt="Buy me a coffee" width="80"></a>
 

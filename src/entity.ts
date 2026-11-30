@@ -3,7 +3,7 @@
  * @description Shared behavior for Zigbee devices and groups.
  * @author Luca Liguori
  * @created 2023-12-29
- * @version 3.5.0
+ * @version 3.5.1
  * @license Apache-2.0
  *
  * Copyright 2023, 2024, 2025, 2026, 2027 Luca Liguori.
@@ -23,26 +23,17 @@
 
 import EventEmitter from 'node:events';
 
-import { type CommandHandlerData, type CommandHandlerDataMap, type DeviceTypeDefinition, type MatterbridgeEndpoint, pump, waterValve } from 'matterbridge';
+import { type CommandHandlerDataMap, type DeviceTypeDefinition, type MatterbridgeEndpoint, pump, waterValve } from 'matterbridge';
 import { AnsiLogger, CYAN, db, debugStringify, dn, gn, hk, idn, ign, LogLevel, or, rs, TimestampFormat, YELLOW, zb } from 'matterbridge/logger';
-import {
-  BridgedDeviceBasicInformation,
-  ColorControl,
-  DoorLock,
-  LevelControl,
-  OnOff,
-  PowerSource,
-  Thermostat,
-  ValveConfigurationAndControl,
-  WindowCovering,
-} from 'matterbridge/matter/clusters';
+import { BridgedDeviceBasicInformation, ColorControl, DoorLock, OnOff, PowerSource, Thermostat, ValveConfigurationAndControl, WindowCovering } from 'matterbridge/matter/clusters';
 import { ClusterId, getClusterNameById, type Semtag } from 'matterbridge/matter/types';
-import { deepCopy, deepEqual, fireAndForget, isValidArray, isValidNumber, isValidObject, kelvinToRGB, miredToKelvin, xyColorToRgbColor, xyToHsl } from 'matterbridge/utils';
+import { deepCopy, deepEqual, fireAndForget, isValidNumber, kelvinToRGB, miredToKelvin, xyColorToRgbColor, xyToHsl } from 'matterbridge/utils';
 
-import { saveCommands } from './commands.js';
+import { saveCommand } from './commands.js';
 import { type ZigbeeToMatter, z2ms } from './mapping.js';
 import type { ZigbeePlatform } from './module.js';
 import type { Payload, PayloadValue } from './payloadTypes.js';
+import { PublishCache } from './publishCache.js';
 import type { BridgeDevice, BridgeGroup } from './zigbee2mqttTypes.js';
 
 /**
@@ -61,8 +52,9 @@ export interface BehaviorOptions {
  */
 export class ZigbeeEntity extends EventEmitter {
   public log: AnsiLogger;
+  public readonly publishCache: PublishCache;
   public serial = '';
-  protected platform: ZigbeePlatform;
+  public platform: ZigbeePlatform;
   public device: BridgeDevice | undefined;
   public group: BridgeGroup | undefined;
   public entityName = '';
@@ -70,13 +62,12 @@ export class ZigbeeEntity extends EventEmitter {
   public isGroup = false;
   public actions: string[] = [];
   protected en = '';
-  protected ien = '';
+  public ien = '';
   public bridgedDevice: MatterbridgeEndpoint | undefined;
   public eidn = or;
   protected lastPayload: Payload = {};
   private lastSeen = 0;
   protected ignoreFeatures: string[] = [];
-  protected transition = false;
   protected propertyMap = new Map<
     string,
     {
@@ -107,20 +98,12 @@ export class ZigbeeEntity extends EventEmitter {
     }
   >();
 
-  // Cache the commands
-  protected cachePayload: Payload = {};
-  protected cachePublishTimeout: NodeJS.Timeout | undefined = undefined;
-  protected cachePublishTimeoutTime = 100;
-  protected noUpdateTimeout: NodeJS.Timeout | undefined = undefined;
-  protected noUpdateTimeoutTime = 2000;
   protected thermostatTimeout: NodeJS.Timeout | undefined = undefined;
   protected thermostatTimeoutTime = 5000;
 
   protected composedType = '';
   protected hasEndpoints = false;
   public isRouter = false;
-  protected noUpdate = false;
-  protected noUpdateKeys: string[] | undefined = undefined;
 
   protected readonly thermostatSystemModeLookup = ['off', 'auto', '', 'cool', 'heat', '', '', 'fan_only'];
 
@@ -153,9 +136,12 @@ export class ZigbeeEntity extends EventEmitter {
       logTimestampFormat: TimestampFormat.TIME_MILLIS,
       logLevel: platform.config.debug ? LogLevel.DEBUG : platform.log.logLevel,
     });
+    this.publishCache = new PublishCache(this);
     this.log.debug(`Created MatterEntity: ${this.entityName}`);
 
     this.platform.z2m.on('MESSAGE-' + this.entityName, (payload: Payload) => {
+      this.log.debug(`*Incoming MQTT message for device ${this.ien}${this.entityName}${rs}${db} payload: ${debugStringify(payload)}`);
+
       // Check if the message is a duplicate that can be ingored cause only linkquality and last_seen have changed (action is always passed)
       const now = Date.now();
       if (
@@ -163,7 +149,7 @@ export class ZigbeeEntity extends EventEmitter {
         deepEqual(this.lastPayload, payload, ['linkquality', 'last_seen', ...this.ignoreFeatures]) &&
         !Object.prototype.hasOwnProperty.call(this.lastPayload, 'action')
       ) {
-        this.log.debug(`Skipping not changed ${platform.z2mDevicesRegistered ? 'MQTT message' : 'State update'} for accessory ${this.entityName}`);
+        this.log.debug(`Skipping (not changed) ${platform.z2mDevicesRegistered ? 'MQTT message' : 'State update'} for accessory ${this.entityName}`);
         return;
       }
       this.lastSeen = Date.now();
@@ -178,40 +164,43 @@ export class ZigbeeEntity extends EventEmitter {
         if (Object.prototype.hasOwnProperty.call(payload, key)) {
           // oxlint-disable-next-line typescript/no-dynamic-delete
           delete payload[key];
-          this.log.debug(`Removed key ${CYAN}${key}${db} from payload`);
+          this.log.debug(`Removed ignored key ${CYAN}${key}${db} from payload`);
         }
       }
 
+      // Skip processing if there is no bridged device associated with this entity.
       if (this.bridgedDevice === undefined) {
         this.log.debug(`Skipping (no device) ${platform.z2mDevicesRegistered ? 'MQTT message' : 'State update'} for accessory ${this.entityName}`);
         return;
       }
+
       // Skip updates of all color attributes if state === OFF.
-      // This runs before the no update window strips the published keys: after an off command the window removes state,
-      // and a light that fades out (e.g. Philips Hue) reports a mid-fade brightness with state OFF that would otherwise
-      // become the level the light is turned back on at.
       if ('state' in payload && payload.state === 'OFF') {
-        this.log.debug(`*Skipping color attributes update (state is OFF) ${platform.z2mDevicesRegistered ? 'MQTT message' : 'State update'} for accessory ${this.entityName}`);
+        this.log.debug(`Skipping color attributes update (state is OFF) ${platform.z2mDevicesRegistered ? 'MQTT message' : 'State update'} for accessory ${this.entityName}`);
         for (const key of Object.keys(payload)) {
           // oxlint-disable-next-line typescript/no-dynamic-delete
           if (['brightness', 'color_temp', 'color', 'color_mode'].includes(key)) delete payload[key];
         }
       }
-      if (this.noUpdate) {
+
+      // Handle the no update window: skip processing if noUpdate is true and remove keys that were just published.
+      const { noUpdate, noUpdateKeys } = this.publishCache;
+      if (noUpdate) {
         // Only skip the keys we just published (if known) so other features (e.g. power) are still updated
-        if (this.noUpdateKeys) {
-          for (const key of this.noUpdateKeys) {
+        if (noUpdateKeys) {
+          for (const key of noUpdateKeys) {
             // oxlint-disable-next-line typescript/no-dynamic-delete
             delete payload[key];
           }
         }
-        if (!this.noUpdateKeys || Object.keys(payload).length === 0) {
+        if (!noUpdateKeys || Object.keys(payload).length === 0) {
           this.log.debug(`Skipping (no update) ${platform.z2mDevicesRegistered ? 'MQTT message' : 'State update'} for accessory ${this.entityName}`);
           return;
         }
-        this.log.debug(`Skipping (no update) keys ${CYAN}${this.noUpdateKeys.join(', ')}${db} for accessory ${this.entityName}`);
+        this.log.debug(`Skipping (no update) keys ${CYAN}${noUpdateKeys.join(', ')}${db} for accessory ${this.entityName}`);
       }
 
+      // State update: log the payload before processing it.
       this.log.info(
         `${db}${platform.z2mDevicesRegistered ? 'MQTT message' : 'State update'} for device ${this.ien}${this.entityName}${rs}${db} payload: ${debugStringify(payload)}`,
       );
@@ -412,12 +401,9 @@ export class ZigbeeEntity extends EventEmitter {
    */
   destroy(): void {
     this.removeAllListeners();
-    if (this.cachePublishTimeout) clearTimeout(this.cachePublishTimeout);
-    this.cachePublishTimeout = undefined;
+    this.publishCache.clearTimers();
     if (this.thermostatTimeout) clearTimeout(this.thermostatTimeout);
     this.thermostatTimeout = undefined;
-    if (this.noUpdateTimeout) clearTimeout(this.noUpdateTimeout);
-    this.noUpdateTimeout = undefined;
     this.device = undefined;
     this.group = undefined;
     this.bridgedDevice = undefined;
@@ -425,190 +411,30 @@ export class ZigbeeEntity extends EventEmitter {
     this.propertyMap.clear();
   }
 
+  /**
+   * Checks if the given entity is a valid Zigbee device.
+   *
+   * @param {BridgeDevice | BridgeGroup} entity - The entity to check.
+   * @returns {entity is BridgeDevice} True if the entity is a valid Zigbee device, false otherwise.
+   */
   isValidDevice(entity: BridgeDevice | BridgeGroup): entity is BridgeDevice {
     return 'ieee_address' in entity;
   }
+
+  /**
+   * Checks if the given entity is a valid Zigbee group.
+   *
+   * @param {BridgeDevice | BridgeGroup} entity - The entity to check.
+   * @returns {entity is BridgeGroup} True if the entity is a valid Zigbee group, false otherwise.
+   */
   isValidGroup(entity: BridgeDevice | BridgeGroup): entity is BridgeGroup {
     return 'id' in entity;
   }
 
-  /**
-   * Publish the cached commands with a delay of 100ms to group multiple commands into one.
-   * It optimizes the number of messages sent to the MQTT broker for huge scenes on the controller.
-   *
-   * @param {string} command - The command to publish, defaults to 'cachedPublishLight'
-   * @param {Payload} payload - The optional payload to add to the cached publish payload
-   * @param {number} transitionTime - The optional transition time to add to the cached publish payload
-   */
-  protected cachePublish(command: string = 'unknown', payload?: Payload, transitionTime?: number | null): void {
-    if (command === 'moveToColorTemperature') {
-      delete this.cachePayload['color'];
-    } else if (command === 'moveToColor' || command === 'moveToHueSaturation' || command === 'moveToHue' || command === 'moveToSaturation') {
-      delete this.cachePayload['color_temp'];
-    }
-
-    if (payload) this.cachePayload = { ...this.cachePayload, ...payload };
-    // zigbee2mqtt transition is in seconds (also 0.1) and Matter transition is in tenths of seconds, so we convert it to zigbee2mqtt transition and we only add it if the transition is enabled and the transition time is valid
-    if (this.transition && transitionTime && transitionTime / 10 >= 0) this.cachePayload['transition'] = transitionTime / 10;
-    clearTimeout(this.cachePublishTimeout);
-    this.cachePublishTimeout = setTimeout(() => {
-      clearTimeout(this.cachePublishTimeout);
-      this.cachePublishTimeout = undefined;
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion typescript/non-nullable-type-assertion-style
-      if (isValidObject(this.cachePayload, 1)) this.publishCommand(command, (this.isGroup ? this.group?.friendly_name : this.device?.friendly_name) as string, this.cachePayload);
-      this.noUpdateKeys = [...new Set([...(this.noUpdateKeys ?? []), ...Object.keys(this.cachePayload)])];
-      this.cachePayload = {};
-      this.noUpdate = true;
-      this.log.debug(
-        `No update for 2 seconds to allow the device ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} to update its state`,
-      );
-      clearTimeout(this.noUpdateTimeout);
-      this.noUpdateTimeout = setTimeout(() => {
-        clearTimeout(this.noUpdateTimeout);
-        this.noUpdateTimeout = undefined;
-        this.log.debug(`No update is now reset for the device ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db}`);
-        this.noUpdate = false;
-        this.noUpdateKeys = undefined;
-      }, this.noUpdateTimeoutTime).unref();
-    }, this.cachePublishTimeoutTime).unref();
-  }
-
-  /**
-   * Set the light attributes in the cache payload reading the clusters attributes.
-   * It is used when turning on the light to send the current stored attributes in one message.
-   *
-   * @param {MatterbridgeEndpoint} endpoint - The endpoint to get the attributes from
-   * @param {string} postfix - The postfix to add to the attribute names in the payload (e.g. '', '_1', '_2', etc.)
-   */
-  protected setCachePublishAttributes(endpoint: MatterbridgeEndpoint, postfix?: string): void {
-    // We need to add the cluster attributes if we are turning on the light and it was off
-    const brightness = endpoint.hasAttributeServer(LevelControl.id, 'currentLevel') ? endpoint.getAttribute(LevelControl.id, 'currentLevel') : undefined;
-    // zigbee2mqtt brightness and Matter currentLevel share the range 1-254 (see the brightness converter)
-    if (isValidNumber(brightness, 1, 254)) this.cachePayload['brightness' + (postfix ?? '')] = brightness;
-    const color_temp =
-      endpoint.hasClusterServer(ColorControl.id) &&
-      endpoint.hasAttributeServer(ColorControl.id, 'colorTemperatureMireds') &&
-      endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.ColorTemperatureMireds
-        ? endpoint.getAttribute(ColorControl.id, 'colorTemperatureMireds')
-        : undefined;
-    if (isValidNumber(color_temp)) this.cachePayload['color_temp' + (postfix ?? '')] = color_temp;
-    const hs_color =
-      endpoint.hasClusterServer(ColorControl.id) &&
-      endpoint.hasAttributeServer(ColorControl.id, 'currentHue') &&
-      endpoint.hasAttributeServer(ColorControl.id, 'currentSaturation') &&
-      endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentHueAndCurrentSaturation
-        ? [Math.round((endpoint.getAttribute(ColorControl.id, 'currentHue') / 254) * 360), Math.round((endpoint.getAttribute(ColorControl.id, 'currentSaturation') / 254) * 100)]
-        : undefined;
-    if (isValidArray(hs_color, 2)) {
-      this.cachePayload['color' + (postfix ?? '')] = { h: hs_color[0], s: hs_color[1] };
-    }
-    const xy_color =
-      endpoint.hasClusterServer(ColorControl.id) &&
-      endpoint.hasAttributeServer(ColorControl.id, 'currentX') &&
-      endpoint.hasAttributeServer(ColorControl.id, 'currentY') &&
-      endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentXAndCurrentY
-        ? [endpoint.getAttribute(ColorControl.id, 'currentX') / 65535, endpoint.getAttribute(ColorControl.id, 'currentY') / 65535]
-        : undefined;
-    if (isValidArray(xy_color, 2)) this.cachePayload['color' + (postfix ?? '')] = { x: xy_color[0], y: xy_color[1] };
-    const lookupColorMode = [
-      'CurrentHueAndCurrentSaturation',
-      'CurrentXAndCurrentY',
-      'ColorTemperatureMireds',
-      'EnhancedCurrentHueAndCurrentSaturation',
-      'Brightness',
-      'OnOff',
-      'Unknown',
-    ];
-    let colorMode = 6;
-    // v8 ignore else
-    if (endpoint.hasClusterServer(ColorControl.id)) {
-      colorMode = endpoint.getAttribute(ColorControl.id, 'colorMode');
-    } else if (endpoint.hasClusterServer(LevelControl.id)) {
-      colorMode = 4;
-    } else if (endpoint.hasClusterServer(OnOff.id)) {
-      colorMode = 5;
-    }
-    this.log.debug(
-      `Set attributes called for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} colorMode ${CYAN}${lookupColorMode[colorMode]}${db} payload ${debugStringify(this.cachePayload)}`,
-    );
-  }
-
-  // oxfmt-ignore
-  protected  onCommandHandler(data: CommandHandlerData): void {
-    saveCommands(this.platform, this.log, 'on', data);
-    if (data.endpoint.getAttribute(OnOff.id, 'onOff') === true) {
-      this.log.debug(`Command on ignored for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} already ON`);
-      return;
-    }
-    this.log.debug(`Command on called for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber}`);
-    const isChildEndpoint = data.endpoint.deviceName !== this.entityName;
-    this.setCachePublishAttributes(data.endpoint, isChildEndpoint ? '_' + data.endpoint.id : undefined);
-    this.cachePublish('on', { ['state' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: 'ON' });
-  }
-
-  // oxfmt-ignore
-  protected  offCommandHandler(data: CommandHandlerData): void {
-    saveCommands(this.platform, this.log, 'off', data);
-    if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false) {
-      this.log.debug(`Command off ignored for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} already OFF`);
-      return;
-    }
-    this.log.debug(`Command off called for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber}`);
-    const isChildEndpoint = data.endpoint.deviceName !== this.entityName;
-    this.cachePublish('off', { ['state' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: 'OFF' });
-  }
-
-  // oxfmt-ignore
-  protected  toggleCommandHandler(data: CommandHandlerData): void {
-    saveCommands(this.platform, this.log, 'toggle', data);
-    this.log.debug(`Command toggle called for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber}`);
-    const isChildEndpoint = data.endpoint.deviceName !== this.entityName;
-    if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false) {
-      this.setCachePublishAttributes(data.endpoint, isChildEndpoint ? '_' + data.endpoint.id : undefined);
-      this.cachePublish('toggle', { ['state' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: 'ON' });
-    } else {
-      this.cachePublish('toggle', { ['state' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: 'OFF' });
-    }
-  }
-
-  // oxfmt-ignore
-  protected  moveToLevelCommandHandler(data: CommandHandlerDataMap['LevelControl.moveToLevel']): void {
-    saveCommands(this.platform, this.log, 'moveToLevel', data);
-    if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false || data.endpoint.getAttribute(LevelControl.id, 'currentLevel') === data.request.level) {
-      this.log.debug(`Command moveToLevel ignored for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} light OFF or level unchanged`);
-      return;
-    }
-    this.log.debug(`Command moveToLevel called for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} request: ${data.request.level} transition: ${data.request.transitionTime}`);
-    const isChildEndpoint = data.endpoint.deviceName !== this.entityName;
-    this.cachePublish('moveToLevel', { ['brightness' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: data.request.level }, data.request.transitionTime);
-  }
-
-  // oxfmt-ignore
-  protected  moveToLevelWithOnOffCommandHandler(data: CommandHandlerDataMap['LevelControl.moveToLevelWithOnOff']): void {
-    saveCommands(this.platform, this.log, 'moveToLevelWithOnOff', data);
-    this.log.debug(`Command moveToLevelWithOnOff called for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} request: ${data.request.level} transition: ${data.request.transitionTime}`);
-    const isChildEndpoint = data.endpoint.deviceName !== this.entityName;
-    if (data.request['level'] <= (data.endpoint.getAttribute(LevelControl.id, 'minLevel') ?? 1)) {
-      if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false) {
-        this.log.debug(`*Command moveToLevelWithOnOff ignored for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} light OFF`);
-        return;
-      }
-      data.endpoint.log.debug(`Command moveToLevelWithOnOff received with level <= minLevel(${data.endpoint.getAttribute(LevelControl.id, 'minLevel')}) => turn off the light`);
-      this.cachePublish('moveToLevelWithOnOff', { ['state' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: 'OFF' }, data.request.transitionTime);
-    } else {
-      if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false) {
-        data.endpoint.log.debug(`Command moveToLevelWithOnOff received with level > minLevel(${data.endpoint.getAttribute(LevelControl.id, 'minLevel')}) and light is off => turn on the light with attributes`);
-        this.cachePayload['state' + (isChildEndpoint ? '_' + data.endpoint.id : '')] = 'ON';
-        this.setCachePublishAttributes(data.endpoint, isChildEndpoint ? '_' + data.endpoint.id : '');
-      }
-      this.cachePublish('moveToLevelWithOnOff', { ['brightness' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: data.request.level }, data.request.transitionTime); // Override the stored one
-    }
-  }
-
   // oxfmt-ignore
   protected  moveToColorTemperatureCommandHandler(data: CommandHandlerDataMap['ColorControl.moveToColorTemperature']): void {
-    saveCommands(this.platform, this.log, 'moveToColorTemperature', data);
-    delete this.cachePayload['color'];
+    saveCommand(this.platform, data);
+    delete this.publishCache.cachePayload['color'];
     if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false || (this.propertyMap.get('color_temp') && data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.ColorTemperatureMireds && data.endpoint.getAttribute(ColorControl.id, 'colorTemperatureMireds') === data.request.colorTemperatureMireds)) {
       this.log.debug(`*Command moveToColorTemperature ignored for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} light OFF or colorTemperatureMireds unchanged`);
       return;
@@ -616,64 +442,64 @@ export class ZigbeeEntity extends EventEmitter {
     this.log.debug(`Command moveToColorTemperature called for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} request: ${data.request.colorTemperatureMireds} transition: ${data.request.transitionTime}`);
     const isChildEndpoint = data.endpoint.deviceName !== this.entityName;
     if (this.propertyMap.get('color_temp')) {
-      this.cachePublish('moveToColorTemperature', { ['color_temp' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: data.request.colorTemperatureMireds }, data.request.transitionTime);
+      this.publishCache.publish('moveToColorTemperature', { ['color_temp' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: data.request.colorTemperatureMireds }, data.request.transitionTime);
     } else {
       const rgb = kelvinToRGB(miredToKelvin(data.request.colorTemperatureMireds)); // Convert mireds to RGB
-      this.cachePublish('moveToColorTemperature', { ['color' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: { r: rgb.r, g: rgb.g, b: rgb.b } }, data.request.transitionTime);
+      this.publishCache.publish('moveToColorTemperature', { ['color' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: { r: rgb.r, g: rgb.g, b: rgb.b } }, data.request.transitionTime);
       this.log.debug(`Command moveToColorTemperature called for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} but color_temp property is not available. Converting ${data.request.colorTemperatureMireds} to RGB ${debugStringify(rgb)}.`);
     }
   }
 
   // oxfmt-ignore
   protected  moveToColorCommandHandler(data: CommandHandlerDataMap['ColorControl.moveToColor']): void {
-    saveCommands(this.platform, this.log, 'moveToColor', data);
-    delete this.cachePayload['color_temp'];
+    saveCommand(this.platform, data);
+    delete this.publishCache.cachePayload['color_temp'];
     if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false || (data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentXAndCurrentY && data.endpoint.getAttribute(ColorControl.id, 'currentX') === data.request.colorX && data.endpoint.getAttribute(ColorControl.id, 'currentY') === data.request.colorY)) {
       this.log.debug(`Command moveToColor ignored for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} light OFF or color unchanged`);
       return;
     }
     this.log.debug(`Command moveToColor called for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} request: X: ${data.request.colorX} Y: ${data.request.colorY} transition: ${data.request.transitionTime}`);
     const isChildEndpoint = data.endpoint.deviceName !== this.entityName;
-    this.cachePublish('moveToColor', { ['color' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: { x: Math.round(data.request.colorX / 65536 * 10000) / 10000, y: Math.round(data.request.colorY / 65536 * 10000) / 10000 } }, data.request.transitionTime);
+    this.publishCache.publish('moveToColor', { ['color' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: { x: Math.round(data.request.colorX / 65536 * 10000) / 10000, y: Math.round(data.request.colorY / 65536 * 10000) / 10000 } }, data.request.transitionTime);
   }
 
   // oxfmt-ignore
   protected  moveToHueCommandHandler(data: CommandHandlerDataMap['ColorControl.moveToHue']): void {
-    saveCommands(this.platform, this.log, 'moveToHue', data);
-    delete this.cachePayload['color_temp'];
+    saveCommand(this.platform, data);
+    delete this.publishCache.cachePayload['color_temp'];
     if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false || (data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentHueAndCurrentSaturation && data.endpoint.getAttribute(ColorControl.id, 'currentHue') === data.request.hue)) {
       this.log.debug(`Command moveToHue ignored for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} light OFF or hue unchanged`);
       return;
     }
     this.log.debug(`Command moveToHue called for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} request: ${data.request.hue} transition: ${data.request.transitionTime}`);
     const isChildEndpoint = data.endpoint.deviceName !== this.entityName;
-    this.cachePublish('moveToHue', { ['color' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: { h: Math.round(data.request.hue / 254 * 360), s: Math.round(data.endpoint.getAttribute(ColorControl.id, 'currentSaturation') / 254 * 100) }}, data.request.transitionTime);
+    this.publishCache.publish('moveToHue', { ['color' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: { h: Math.round(data.request.hue / 254 * 360), s: Math.round(data.endpoint.getAttribute(ColorControl.id, 'currentSaturation') / 254 * 100) }}, data.request.transitionTime);
   }
 
   // oxfmt-ignore
   protected  moveToSaturationCommandHandler(data: CommandHandlerDataMap['ColorControl.moveToSaturation']): void {
-    saveCommands(this.platform, this.log, 'moveToSaturation', data);
-    delete this.cachePayload['color_temp'];
+    saveCommand(this.platform, data);
+    delete this.publishCache.cachePayload['color_temp'];
     if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false || (data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentHueAndCurrentSaturation && data.endpoint.getAttribute(ColorControl.id, 'currentSaturation') === data.request.saturation)) {
       this.log.debug(`Command moveToSaturation ignored for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} light OFF or saturation unchanged`);
       return;
     }
     this.log.debug(`Command moveToSaturation called for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} request: ${data.request.saturation} transition: ${data.request.transitionTime}`);
     const isChildEndpoint = data.endpoint.deviceName !== this.entityName;
-    this.cachePublish('moveToSaturation', { ['color' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: { h: Math.round(data.endpoint.getAttribute(ColorControl.id, 'currentHue') / 254 * 360), s: Math.round(data.request.saturation / 254 * 100) } }, data.request.transitionTime);
+    this.publishCache.publish('moveToSaturation', { ['color' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: { h: Math.round(data.endpoint.getAttribute(ColorControl.id, 'currentHue') / 254 * 360), s: Math.round(data.request.saturation / 254 * 100) } }, data.request.transitionTime);
   }
 
   // oxfmt-ignore
   protected  moveToHueAndSaturationCommandHandler(data: CommandHandlerDataMap['ColorControl.moveToHueAndSaturation']): void {
-    saveCommands(this.platform, this.log, 'moveToHueAndSaturation', data);
-    delete this.cachePayload['color_temp'];
+    saveCommand(this.platform, data);
+    delete this.publishCache.cachePayload['color_temp'];
     if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false || (data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentHueAndCurrentSaturation && data.endpoint.getAttribute(ColorControl.id, 'currentHue') === data.request.hue && data.endpoint.getAttribute(ColorControl.id, 'currentSaturation') === data.request.saturation)) {
       this.log.debug(`Command moveToHueAndSaturation ignored for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} light OFF or hue/saturation unchanged`);
       return;
     }
     this.log.debug(`Command moveToHueAndSaturation called for ${this.ien}${this.isGroup ? this.group?.friendly_name : this.device?.friendly_name}${rs}${db} endpoint: ${data.endpoint?.maybeId}:${data.endpoint?.maybeNumber} request: ${data.request.hue} - ${data.request.saturation} transition: ${data.request.transitionTime}`);
     const isChildEndpoint = data.endpoint.deviceName !== this.entityName;
-    this.cachePublish('moveToHueAndSaturation', { ['color' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: { h: Math.round(data.request.hue / 254 * 360), s: Math.round(data.request.saturation / 254 * 100) } }, data.request.transitionTime);
+    this.publishCache.publish('moveToHueAndSaturation', { ['color' + (isChildEndpoint ? '_' + data.endpoint.id : '')]: { h: Math.round(data.request.hue / 254 * 360), s: Math.round(data.request.saturation / 254 * 100) } }, data.request.transitionTime);
   }
 
   protected addBridgedDeviceBasicInformation(): MatterbridgeEndpoint {
@@ -976,7 +802,7 @@ export class ZigbeeEntity extends EventEmitter {
    * If the entity name starts with 'bridge/request', it publishes the payload without a 'set' suffix.
    * Otherwise, it publishes the payload with a 'set' suffix.
    */
-  protected publishCommand(command: string, entityName: string, payload: Payload): void {
+  public publishCommand(command: string, entityName: string, payload: Payload): void {
     this.log.debug(`PublishCommand ${command} called for ${this.ien}${entityName}${rs}${db} payload: ${debugStringify(payload)}`);
     if (entityName.startsWith('bridge/request')) {
       this.platform.publish(entityName, '', JSON.stringify(payload));

@@ -3,7 +3,7 @@
  * @description Builds Matter endpoints for Zigbee groups.
  * @author Luca Liguori
  * @created 2023-12-29
- * @version 1.0.0
+ * @version 1.0.1
  * @license Apache-2.0
  *
  * Copyright 2023, 2024, 2025, 2026, 2027 Luca Liguori.
@@ -38,7 +38,7 @@ import {
 import { CYAN, db, dn, gn, LogLevel, rs } from 'matterbridge/logger';
 import { Identify, OnOff, Thermostat, WindowCovering } from 'matterbridge/matter/clusters';
 
-import { identifyCommandListener } from './commands.js';
+import { identifyCommand, subscribeLevelControlCommands, subscribeOnOffCommands } from './commands.js';
 import { binaryDeviceType, createBinaryValve, ZigbeeEntity } from './entity.js';
 import type { ZigbeePlatform } from './module.js';
 import type { BridgeGroup } from './zigbee2mqttTypes.js';
@@ -165,7 +165,7 @@ export class ZigbeeGroup extends ZigbeeEntity {
         zigbeeGroup.propertyMap.set('brightness', { name: 'brightness', type: 'light', endpoint: '' });
       }
       if (useTransition) {
-        zigbeeGroup.transition = true;
+        zigbeeGroup.publishCache.transition = true;
       }
       if (useColorTemperature) {
         deviceType = colorTemperatureLight;
@@ -234,26 +234,19 @@ export class ZigbeeGroup extends ZigbeeEntity {
     zigbeeGroup.logPropertyMap();
 
     // Add subscribe command handlers
-    zigbeeGroup.bridgedDevice.subscribeCommand(Identify, 'identify', identifyCommandListener);
+    zigbeeGroup.bridgedDevice.subscribeCommand(Identify, 'identify', (data) => identifyCommand(zigbeeGroup, data));
 
     // Add command handlers
     if (isSwitch || isLight) {
       if (isSwitch && !isLight) await zigbeeGroup.bridgedDevice.addFixedLabel('type', 'switch');
       if (isLight) await zigbeeGroup.bridgedDevice.addFixedLabel('type', 'light');
-      zigbeeGroup.bridgedDevice.addCommandHandler('identify', ({ request: { identifyTime } }) => {
-        zigbeeGroup.log.debug(`Command identify called for ${zigbeeGroup.ien}${group.friendly_name}${rs}${db} identifyTime:${identifyTime}`);
-        // logEndpoint(zigbeeGroup.bridgedDevice!);
-      });
-      if (zigbeeGroup.bridgedDevice.hasClusterServer(OnOff.id) && !binaryModifier) {
-        zigbeeGroup.bridgedDevice.addCommandHandler('on', zigbeeGroup.onCommandHandler.bind(zigbeeGroup));
-        zigbeeGroup.bridgedDevice.addCommandHandler('off', zigbeeGroup.offCommandHandler.bind(zigbeeGroup));
-        zigbeeGroup.bridgedDevice.addCommandHandler('toggle', zigbeeGroup.toggleCommandHandler.bind(zigbeeGroup));
+      if (zigbeeGroup.bridgedDevice.hasClusterServer(OnOff) && !binaryModifier) {
+        subscribeOnOffCommands(zigbeeGroup, zigbeeGroup.bridgedDevice);
       }
     }
     if (isLight) {
       if (useBrightness) {
-        zigbeeGroup.bridgedDevice.addCommandHandler('moveToLevel', zigbeeGroup.moveToLevelCommandHandler.bind(zigbeeGroup));
-        zigbeeGroup.bridgedDevice.addCommandHandler('moveToLevelWithOnOff', zigbeeGroup.moveToLevelWithOnOffCommandHandler.bind(zigbeeGroup));
+        subscribeLevelControlCommands(zigbeeGroup, zigbeeGroup.bridgedDevice);
       }
       if (useColorTemperature) {
         zigbeeGroup.bridgedDevice.addCommandHandler('moveToColorTemperature', zigbeeGroup.moveToColorTemperatureCommandHandler.bind(zigbeeGroup));
@@ -320,9 +313,9 @@ export class ZigbeeGroup extends ZigbeeEntity {
             } else if (newValue === Thermostat.SystemMode.Cool) {
               zigbeeGroup.publishCommand('SystemMode', group.friendly_name, { system_mode: 'cool' });
             }
-            zigbeeGroup.noUpdate = true;
+            zigbeeGroup.publishCache.noUpdate = true;
             zigbeeGroup.thermostatTimeout = setTimeout(() => {
-              zigbeeGroup.noUpdate = false;
+              zigbeeGroup.publishCache.noUpdate = false;
             }, zigbeeGroup.thermostatTimeoutTime).unref();
           }
         },
@@ -337,9 +330,9 @@ export class ZigbeeGroup extends ZigbeeEntity {
             zigbeeGroup.bridgedDevice?.log.info(`Setting thermostat occupiedHeatingSetpoint to ${newValue / 100}`);
             zigbeeGroup.publishCommand('CurrentHeatingSetpoint', group.friendly_name, { current_heating_setpoint: Math.round(newValue / 100) });
             zigbeeGroup.publishCommand('OccupiedHeatingSetpoint', group.friendly_name, { occupied_heating_setpoint: Math.round(newValue / 100) });
-            zigbeeGroup.noUpdate = true;
+            zigbeeGroup.publishCache.noUpdate = true;
             zigbeeGroup.thermostatTimeout = setTimeout(() => {
-              zigbeeGroup.noUpdate = false;
+              zigbeeGroup.publishCache.noUpdate = false;
             }, zigbeeGroup.thermostatTimeoutTime).unref();
           }
         },
@@ -354,9 +347,9 @@ export class ZigbeeGroup extends ZigbeeEntity {
             zigbeeGroup.bridgedDevice?.log.info(`Setting thermostat occupiedCoolingSetpoint to ${newValue / 100}`);
             zigbeeGroup.publishCommand('CurrentCoolingSetpoint', group.friendly_name, { current_heating_setpoint: Math.round(newValue / 100) });
             zigbeeGroup.publishCommand('OccupiedCoolingSetpoint', group.friendly_name, { occupied_cooling_setpoint: Math.round(newValue / 100) });
-            zigbeeGroup.noUpdate = true;
+            zigbeeGroup.publishCache.noUpdate = true;
             zigbeeGroup.thermostatTimeout = setTimeout(() => {
-              zigbeeGroup.noUpdate = false;
+              zigbeeGroup.publishCache.noUpdate = false;
             }, zigbeeGroup.thermostatTimeoutTime).unref();
           }
         },

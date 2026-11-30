@@ -3,7 +3,7 @@
  * @description Builds Matter endpoints for Zigbee devices.
  * @author Luca Liguori
  * @created 2023-12-29
- * @version 1.0.0
+ * @version 1.0.1
  * @license Apache-2.0
  *
  * Copyright 2023, 2024, 2025, 2026, 2027 Luca Liguori.
@@ -61,7 +61,7 @@ import {
 import { ClusterId, type Semtag } from 'matterbridge/matter/types';
 import { isValidNumber } from 'matterbridge/utils';
 
-import { identifyCommandListener } from './commands.js';
+import { identifyCommand, subscribeLevelControlCommands, subscribeOnOffCommands } from './commands.js';
 import { type BehaviorOptions, binaryDeviceType, createBinaryValve, ZigbeeEntity } from './entity.js';
 import { z2ms } from './mapping.js';
 import type { ZigbeePlatform } from './module.js';
@@ -124,12 +124,8 @@ export class ZigbeeDevice extends ZigbeeEntity {
       await zigbeeDevice.bridgedDevice.addFixedLabel('type', 'lock');
       zigbeeDevice.verifyMutableDevice(zigbeeDevice.bridgedDevice);
 
-      zigbeeDevice.bridgedDevice.subscribeCommand(Identify, 'identify', identifyCommandListener);
+      zigbeeDevice.bridgedDevice.subscribeCommand(Identify, 'identify', (data) => identifyCommand(zigbeeDevice, data));
 
-      zigbeeDevice.bridgedDevice.addCommandHandler('identify', (data) => {
-        zigbeeDevice.log.debug(`Command identify called for ${zigbeeDevice.ien}${device.friendly_name}${rs}${db} request identifyTime:${data.request.identifyTime} `);
-        // logEndpoint(zigbeeDevice.bridgedDevice);
-      });
       zigbeeDevice.bridgedDevice.addCommandHandler('lockDoor', () => {
         zigbeeDevice.log.debug(`Command permit_join false called for ${zigbeeDevice.ien}${device.friendly_name}${rs}${db}`);
         // await zigbeeDevice.bridgedDevice?.setAttribute(DoorLock.id, 'lockState', DoorLock.LockState.Locked, zigbeeDevice.log);
@@ -257,6 +253,7 @@ export class ZigbeeDevice extends ZigbeeEntity {
     }
 
     // Set the global and device based feature blacklist
+    /* v8 ignore else -- ZigbeePlatform normalizes a missing global blacklist to an empty array. */
     if (platform.config.featureBlackList) zigbeeDevice.ignoreFeatures = [...zigbeeDevice.ignoreFeatures, ...platform.config.featureBlackList];
     if (platform.config.deviceFeatureBlackList[device.friendly_name])
       zigbeeDevice.ignoreFeatures = [...zigbeeDevice.ignoreFeatures, ...platform.config.deviceFeatureBlackList[device.friendly_name]];
@@ -286,7 +283,7 @@ export class ZigbeeDevice extends ZigbeeEntity {
       }
       if (name === 'transition') {
         zigbeeDevice.log.debug(`*Device ${zigbeeDevice.ien}${device.friendly_name}${rs}${db} transition is supported`);
-        zigbeeDevice.transition = true;
+        zigbeeDevice.publishCache.transition = true;
       }
       const type = types[index];
       const endpoint = endpoints[index];
@@ -414,6 +411,7 @@ export class ZigbeeDevice extends ZigbeeEntity {
         clusterClientsOptions: [],
       });
     const mainEndpoint = zigbeeDevice.mutableDevice.get('');
+    /* v8 ignore if -- The map always has a main endpoint after the insertion above. */
     if (!mainEndpoint) return zigbeeDevice;
 
     // Remove duplicates and superset device Types on all endpoints
@@ -614,66 +612,32 @@ export class ZigbeeDevice extends ZigbeeEntity {
 
     // Add command handlers
 
-    if (zigbeeDevice.bridgedDevice.hasClusterServer(Identify.id)) {
-      zigbeeDevice.bridgedDevice.subscribeCommand(Identify, 'identify', identifyCommandListener);
-      zigbeeDevice.bridgedDevice.addCommandHandler('identify', ({ request: { identifyTime } }) => {
-        zigbeeDevice.log.debug(`Command identify called for ${zigbeeDevice.ien}${device.friendly_name}${rs}${db} identifyTime:${identifyTime}`);
-        // logEndpoint(zigbeeDevice.bridgedDevice!);
-      });
+    if (zigbeeDevice.bridgedDevice.hasClusterServer(Identify)) {
+      zigbeeDevice.bridgedDevice.subscribeCommand(Identify, 'identify', (data) => identifyCommand(zigbeeDevice, data));
     }
 
-    if (zigbeeDevice.bridgedDevice.hasClusterServer(OnOff.id) && !zigbeeDevice.bridgedDevice.deviceTypes.has(pump.code)) {
-      zigbeeDevice.bridgedDevice.addCommandHandler('on', zigbeeDevice.onCommandHandler.bind(zigbeeDevice));
-      zigbeeDevice.bridgedDevice.addCommandHandler('off', zigbeeDevice.offCommandHandler.bind(zigbeeDevice));
-      zigbeeDevice.bridgedDevice.addCommandHandler('toggle', zigbeeDevice.toggleCommandHandler.bind(zigbeeDevice));
-    }
-    for (const child of zigbeeDevice.bridgedDevice.getChildEndpoints()) {
-      if (child.hasClusterServer(OnOff.id) && !child.deviceTypes.has(pump.code)) {
-        child.addCommandHandler('on', zigbeeDevice.onCommandHandler.bind(zigbeeDevice));
-        child.addCommandHandler('off', zigbeeDevice.offCommandHandler.bind(zigbeeDevice));
-        child.addCommandHandler('toggle', zigbeeDevice.toggleCommandHandler.bind(zigbeeDevice));
+    for (const endpoint of [zigbeeDevice.bridgedDevice, ...zigbeeDevice.bridgedDevice.getChildEndpoints()]) {
+      if (endpoint.hasClusterServer(OnOff) && !endpoint.deviceTypes.has(pump.code)) {
+        subscribeOnOffCommands(zigbeeDevice, endpoint);
       }
-    }
 
-    if (zigbeeDevice.bridgedDevice.hasClusterServer(LevelControl.id)) {
-      zigbeeDevice.bridgedDevice.addCommandHandler('moveToLevel', zigbeeDevice.moveToLevelCommandHandler.bind(zigbeeDevice));
-      zigbeeDevice.bridgedDevice.addCommandHandler('moveToLevelWithOnOff', zigbeeDevice.moveToLevelWithOnOffCommandHandler.bind(zigbeeDevice));
-    }
-    for (const child of zigbeeDevice.bridgedDevice.getChildEndpoints()) {
-      if (child.hasClusterServer(LevelControl.id)) {
-        child.addCommandHandler('moveToLevel', zigbeeDevice.moveToLevelCommandHandler.bind(zigbeeDevice));
-        child.addCommandHandler('moveToLevelWithOnOff', zigbeeDevice.moveToLevelWithOnOffCommandHandler.bind(zigbeeDevice));
+      if (endpoint.hasClusterServer(LevelControl)) {
+        subscribeLevelControlCommands(zigbeeDevice, endpoint);
       }
-    }
 
-    if (zigbeeDevice.bridgedDevice.hasClusterServer(ColorControl.id) && zigbeeDevice.bridgedDevice.hasAttributeServer(ColorControl.id, 'colorTemperatureMireds')) {
-      zigbeeDevice.bridgedDevice.addCommandHandler('moveToColorTemperature', zigbeeDevice.moveToColorTemperatureCommandHandler.bind(zigbeeDevice));
-    }
-    for (const child of zigbeeDevice.bridgedDevice.getChildEndpoints()) {
-      if (child.hasClusterServer(ColorControl.id) && child.hasAttributeServer(ColorControl.id, 'colorTemperatureMireds')) {
-        child.addCommandHandler('moveToColorTemperature', zigbeeDevice.moveToColorTemperatureCommandHandler.bind(zigbeeDevice));
-      }
-    }
-
-    if (zigbeeDevice.bridgedDevice.hasClusterServer(ColorControl.id) && zigbeeDevice.bridgedDevice.hasAttributeServer(ColorControl.id, 'currentX')) {
-      zigbeeDevice.bridgedDevice.addCommandHandler('moveToColor', zigbeeDevice.moveToColorCommandHandler.bind(zigbeeDevice));
-    }
-    for (const child of zigbeeDevice.bridgedDevice.getChildEndpoints()) {
-      if (child.hasClusterServer(ColorControl.id) && child.hasAttributeServer(ColorControl.id, 'currentX')) {
-        child.addCommandHandler('moveToColor', zigbeeDevice.moveToColorCommandHandler.bind(zigbeeDevice));
-      }
-    }
-
-    if (zigbeeDevice.bridgedDevice.hasClusterServer(ColorControl.id) && zigbeeDevice.bridgedDevice.hasAttributeServer(ColorControl.id, 'currentHue')) {
-      zigbeeDevice.bridgedDevice.addCommandHandler('moveToHue', zigbeeDevice.moveToHueCommandHandler.bind(zigbeeDevice));
-      zigbeeDevice.bridgedDevice.addCommandHandler('moveToSaturation', zigbeeDevice.moveToSaturationCommandHandler.bind(zigbeeDevice));
-      zigbeeDevice.bridgedDevice.addCommandHandler('moveToHueAndSaturation', zigbeeDevice.moveToHueAndSaturationCommandHandler.bind(zigbeeDevice));
-    }
-    for (const child of zigbeeDevice.bridgedDevice.getChildEndpoints()) {
-      if (child.hasClusterServer(ColorControl.id) && child.hasAttributeServer(ColorControl.id, 'currentHue')) {
-        child.addCommandHandler('moveToHue', zigbeeDevice.moveToHueCommandHandler.bind(zigbeeDevice));
-        child.addCommandHandler('moveToSaturation', zigbeeDevice.moveToSaturationCommandHandler.bind(zigbeeDevice));
-        child.addCommandHandler('moveToHueAndSaturation', zigbeeDevice.moveToHueAndSaturationCommandHandler.bind(zigbeeDevice));
+      if (endpoint.hasClusterServer(ColorControl)) {
+        /* v8 ignore else -- Both the temperature-only server and the default color server include this attribute. */
+        if (endpoint.hasAttributeServer(ColorControl, 'colorTemperatureMireds')) {
+          endpoint.addCommandHandler('moveToColorTemperature', zigbeeDevice.moveToColorTemperatureCommandHandler.bind(zigbeeDevice));
+        }
+        if (endpoint.hasAttributeServer(ColorControl, 'currentX')) {
+          endpoint.addCommandHandler('moveToColor', zigbeeDevice.moveToColorCommandHandler.bind(zigbeeDevice));
+        }
+        if (endpoint.hasAttributeServer(ColorControl, 'currentHue')) {
+          endpoint.addCommandHandler('moveToHue', zigbeeDevice.moveToHueCommandHandler.bind(zigbeeDevice));
+          endpoint.addCommandHandler('moveToSaturation', zigbeeDevice.moveToSaturationCommandHandler.bind(zigbeeDevice));
+          endpoint.addCommandHandler('moveToHueAndSaturation', zigbeeDevice.moveToHueAndSaturationCommandHandler.bind(zigbeeDevice));
+        }
       }
     }
 
@@ -778,9 +742,9 @@ export class ZigbeeDevice extends ZigbeeEntity {
             const system_mode = zigbeeDevice.thermostatSystemModeLookup[newValue];
             zigbeeDevice.log.debug(`Subscribe systemMode called for ${zigbeeDevice.ien}${device.friendly_name}${rs}${db} with ${newValue} => ${system_mode}`);
             zigbeeDevice.publishCommand('SystemMode', device.friendly_name, { system_mode });
-            zigbeeDevice.noUpdate = true;
+            zigbeeDevice.publishCache.noUpdate = true;
             zigbeeDevice.thermostatTimeout = setTimeout(() => {
-              zigbeeDevice.noUpdate = false;
+              zigbeeDevice.publishCache.noUpdate = false;
             }, zigbeeDevice.thermostatTimeoutTime).unref();
           }
         },
@@ -797,9 +761,9 @@ export class ZigbeeDevice extends ZigbeeEntity {
               zigbeeDevice.publishCommand('OccupiedHeatingSetpoint', device.friendly_name, { current_heating_setpoint: Math.round(newValue / 100) });
             else if (zigbeeDevice.propertyMap.has('occupied_heating_setpoint'))
               zigbeeDevice.publishCommand('OccupiedHeatingSetpoint', device.friendly_name, { occupied_heating_setpoint: Math.round(newValue / 100) });
-            zigbeeDevice.noUpdate = true;
+            zigbeeDevice.publishCache.noUpdate = true;
             zigbeeDevice.thermostatTimeout = setTimeout(() => {
-              zigbeeDevice.noUpdate = false;
+              zigbeeDevice.publishCache.noUpdate = false;
             }, zigbeeDevice.thermostatTimeoutTime).unref();
           },
           zigbeeDevice.log,
@@ -815,9 +779,9 @@ export class ZigbeeDevice extends ZigbeeEntity {
               zigbeeDevice.publishCommand('OccupiedCoolingSetpoint', device.friendly_name, { current_heating_setpoint: Math.round(newValue / 100) });
             else if (zigbeeDevice.propertyMap.has('occupied_cooling_setpoint'))
               zigbeeDevice.publishCommand('OccupiedCoolingSetpoint', device.friendly_name, { occupied_cooling_setpoint: Math.round(newValue / 100) });
-            zigbeeDevice.noUpdate = true;
+            zigbeeDevice.publishCache.noUpdate = true;
             zigbeeDevice.thermostatTimeout = setTimeout(() => {
-              zigbeeDevice.noUpdate = false;
+              zigbeeDevice.publishCache.noUpdate = false;
             }, zigbeeDevice.thermostatTimeoutTime).unref();
           },
           zigbeeDevice.log,
