@@ -36,9 +36,9 @@ import {
   windowCovering,
 } from 'matterbridge';
 import { CYAN, db, dn, gn, LogLevel, rs } from 'matterbridge/logger';
-import { Identify, OnOff, Thermostat, WindowCovering } from 'matterbridge/matter/clusters';
+import { ColorControl, Identify, OnOff, Thermostat, WindowCovering } from 'matterbridge/matter/clusters';
 
-import { identifyCommand, subscribeLevelControlCommands, subscribeOnOffCommands } from './commands.js';
+import { identifyCommand, subscribeColorControlCommands, subscribeLevelControlCommands, subscribeOnOffCommands } from './commands.js';
 import { binaryDeviceType, createBinaryValve, ZigbeeEntity } from './entity.js';
 import type { ZigbeePlatform } from './module.js';
 import type { BridgeGroup } from './zigbee2mqttTypes.js';
@@ -204,6 +204,7 @@ export class ZigbeeGroup extends ZigbeeEntity {
       if (!deviceType) return zigbeeGroup;
       zigbeeGroup.bridgedDevice = new MatterbridgeEndpoint([deviceType, bridgedNode, powerSource], { id: group.friendly_name }, zigbeeGroup.log.logLevel === LogLevel.DEBUG);
       if (deviceType.code === onOffLightSwitch.code) zigbeeGroup.bridgedDevice.createDefaultOnOffClusterServer();
+      else if (deviceType.code === colorTemperatureLight.code) zigbeeGroup.bridgedDevice.createCtColorControlClusterServer();
       else if (binaryModifier === 'valve') createBinaryValve(zigbeeGroup.bridgedDevice);
     }
 
@@ -248,14 +249,8 @@ export class ZigbeeGroup extends ZigbeeEntity {
       if (useBrightness) {
         subscribeLevelControlCommands(zigbeeGroup, zigbeeGroup.bridgedDevice);
       }
-      if (useColorTemperature) {
-        zigbeeGroup.bridgedDevice.addCommandHandler('moveToColorTemperature', zigbeeGroup.moveToColorTemperatureCommandHandler.bind(zigbeeGroup));
-      }
-      if (useColor) {
-        zigbeeGroup.bridgedDevice.addCommandHandler('moveToHue', zigbeeGroup.moveToHueCommandHandler.bind(zigbeeGroup));
-        zigbeeGroup.bridgedDevice.addCommandHandler('moveToSaturation', zigbeeGroup.moveToSaturationCommandHandler.bind(zigbeeGroup));
-        zigbeeGroup.bridgedDevice.addCommandHandler('moveToHueAndSaturation', zigbeeGroup.moveToHueAndSaturationCommandHandler.bind(zigbeeGroup));
-        zigbeeGroup.bridgedDevice.addCommandHandler('moveToColor', zigbeeGroup.moveToColorCommandHandler.bind(zigbeeGroup));
+      if (zigbeeGroup.bridgedDevice.hasClusterServer(ColorControl)) {
+        subscribeColorControlCommands(zigbeeGroup, zigbeeGroup.bridgedDevice);
       }
     }
     if (isCover) {

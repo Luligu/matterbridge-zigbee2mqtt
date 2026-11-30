@@ -1,6 +1,6 @@
 # CHIP Tool Commands
 
-Use these commands to test the Matter Level Control commands for one endpoint.
+Use these commands to test Matter On/Off, Level Control, and Color Control on one endpoint.
 
 The examples use node ID `1`, endpoint `3`, and the controller storage in `./temp`.
 
@@ -18,6 +18,64 @@ While the Matterbridge commissioning window is open, replace the placeholder wit
 
 ```shell
 "$CHIP_TOOL" pairing code "$NODE_ID" 'REPLACE_WITH_MANUAL_PAIRING_CODE' --storage-directory "$STORAGE"
+```
+
+### Open the commissioning window from the terminal
+
+The Matterbridge frontend sends `/api/matter` over its WebSocket when you click **Start pairing**. The example below connects to the local Zigbee profile on port `8283`. Adjust `MATTERBRIDGE_WS` to match the profile's frontend address if needed.
+
+This example assumes the frontend has no password configured. It sends `POST /api/login` with an empty password before opening the WebSocket. Use `wss://` if the frontend uses HTTPS.
+
+The first WebSocket request reads the node's commissioning status. If `windowStatus` is `0` and there is no advertisement from the last 15 minutes, the second sends `startCommission: true` to open a basic commissioning window. Chip Tool then uses the returned `manualPairingCode`.
+
+```shell
+MATTERBRIDGE_WS='ws://[::1]:8283/'
+PAIRING_CODE=$(node --input-type=module - "$MATTERBRIDGE_WS" <<'NODE'
+const url = new URL(process.argv[2]);
+const loginUrl = new URL('./api/login', url);
+loginUrl.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
+
+const login = await fetch(loginUrl, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ password: '' }),
+  signal: AbortSignal.timeout(5000),
+});
+if (!login.ok || !(await login.json()).valid) fail('Matterbridge rejected the empty password');
+
+const socket = new WebSocket(url);
+const timeout = setTimeout(() => fail('Matterbridge WebSocket request timed out'), 5000);
+
+function fail(message) {
+  console.error(message);
+  process.exit(1);
+}
+
+function request(id, params) {
+  socket.send(JSON.stringify({ id, method: '/api/matter', src: 'Frontend', dst: 'Matterbridge', params: { id: 'Matterbridge', ...params } }));
+}
+
+socket.addEventListener('open', () => request(1, {}));
+socket.addEventListener('error', () => fail('Could not connect to the Matterbridge WebSocket'));
+socket.addEventListener('message', ({ data }) => {
+  const message = JSON.parse(data);
+  if (message.id !== 1 && message.id !== 2) return;
+  if (!message.success) fail(message.error ?? 'Matterbridge rejected the request');
+
+  const { advertising, advertiseTime, windowStatus, manualPairingCode } = message.response;
+  const recentlyAdvertised = advertising && Date.now() - advertiseTime < 15 * 60 * 1000;
+  if (message.id === 1 && windowStatus === 0 && !recentlyAdvertised) {
+    request(2, { startCommission: true });
+    return;
+  }
+
+  if (!manualPairingCode) fail('Matterbridge did not return a manual pairing code');
+  clearTimeout(timeout);
+  process.stdout.write(manualPairingCode);
+  socket.close();
+});
+NODE
+) && "$CHIP_TOOL" pairing code "$NODE_ID" "$PAIRING_CODE" --storage-directory "$STORAGE" --use-only-onnetwork-discovery 1
 ```
 
 ## On and Off
@@ -89,4 +147,53 @@ Step mode `0` steps up. Step mode `1` steps down. Transition time is in tenths o
 
 # Stop a MoveWithOnOff
 "$CHIP_TOOL" levelcontrol stop-with-on-off 0 0 "$NODE_ID" "$ENDPOINT" --storage-directory "$STORAGE"
+```
+
+## Color Control
+
+Turn the light on first. Use an endpoint that supports color temperature, XY, and hue/saturation for the full sequence. Each example uses a one-second transition and leaves `OptionsMask` and `OptionsOverride` at `0`. Run the commands one at a time and let the light settle before moving on.
+
+```shell
+"$CHIP_TOOL" onoff on "$NODE_ID" "$ENDPOINT" --storage-directory "$STORAGE"
+"$CHIP_TOOL" colorcontrol read accepted-command-list "$NODE_ID" "$ENDPOINT" --storage-directory "$STORAGE"
+```
+
+### Move to Color Temperature
+
+Set the color temperature to 300 mireds. Use a value within the endpoint's advertised physical range.
+
+```shell
+"$CHIP_TOOL" colorcontrol move-to-color-temperature 300 10 0 0 "$NODE_ID" "$ENDPOINT" --storage-directory "$STORAGE"
+```
+
+### Move to Color
+
+Set the Matter X and Y coordinates to `32000` and `30000`. The plugin divides these values by `65536` for Zigbee2MQTT.
+
+```shell
+"$CHIP_TOOL" colorcontrol move-to-color 32000 30000 10 0 0 "$NODE_ID" "$ENDPOINT" --storage-directory "$STORAGE"
+```
+
+### Move to Hue and Saturation
+
+Set both hue and saturation, which use the Matter range `0` to `254`. This gives the two single-attribute commands a starting color.
+
+```shell
+"$CHIP_TOOL" colorcontrol move-to-hue-and-saturation 127 160 10 0 0 "$NODE_ID" "$ENDPOINT" --storage-directory "$STORAGE"
+```
+
+### Move to Hue
+
+Set the hue to `191`. Direction `0` requests the shortest path. The plugin uses the current saturation.
+
+```shell
+"$CHIP_TOOL" colorcontrol move-to-hue 191 0 10 0 0 "$NODE_ID" "$ENDPOINT" --storage-directory "$STORAGE"
+```
+
+### Move to Saturation
+
+Set the saturation to `90`. The plugin uses the current hue.
+
+```shell
+"$CHIP_TOOL" colorcontrol move-to-saturation 90 10 0 0 "$NODE_ID" "$ENDPOINT" --storage-directory "$STORAGE"
 ```

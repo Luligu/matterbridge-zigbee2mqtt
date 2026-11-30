@@ -25,8 +25,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import type { CommandHandlerData, MatterbridgeEndpoint, SubscribeCommandData } from 'matterbridge';
-import { db, hk, idn, ign, LogLevel, rs } from 'matterbridge/logger';
-import { type Identify, LevelControl, OnOff } from 'matterbridge/matter/clusters';
+import { db, debugStringify, hk, idn, ign, LogLevel, rs } from 'matterbridge/logger';
+import { ColorControl, type Identify, LevelControl, OnOff } from 'matterbridge/matter/clusters';
+import { kelvinToRGB, miredToKelvin } from 'matterbridge/utils';
 
 import type { ZigbeeEntity } from './entity.js';
 import type { ZigbeePlatform } from './module.js';
@@ -316,6 +317,154 @@ export function stopWithOnOffCommand(entity: ZigbeeEntity, data: SubscribeComman
 }
 
 /**
+ * Queue a Zigbee color temperature or its RGB fallback
+ *
+ * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
+ * @param {SubscribeCommandData<ColorControl.MoveToColorTemperatureRequest>} data - The request in mireds, with transition time in tenths of a second.
+ * @returns {void} Queues the color temperature or RGB payload when the light is on and the target has changed.
+ */
+export function moveToColorTemperatureCommand(entity: ZigbeeEntity, data: SubscribeCommandData<ColorControl.MoveToColorTemperatureRequest>): void {
+  saveCommand(entity.platform, data);
+  delete entity.publishCache.cachePayload['color'];
+  if (
+    data.endpoint.getAttribute(OnOff.id, 'onOff') === false ||
+    (entity.hasProperty('color_temp') &&
+      data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.ColorTemperatureMireds &&
+      data.endpoint.getAttribute(ColorControl.id, 'colorTemperatureMireds') === data.request.colorTemperatureMireds)
+  ) {
+    entity.log.debug(`Command ${command(data)} ignored for ${target(entity, data.endpoint)} light OFF or colorTemperatureMireds unchanged`);
+    return;
+  }
+  entity.log.debug(
+    `Command ${command(data)} called for ${target(entity, data.endpoint)} request: ${data.request.colorTemperatureMireds} transition: ${data.request.transitionTime}`,
+  );
+  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
+  if (entity.hasProperty('color_temp')) {
+    entity.publishCache.publish('moveToColorTemperature', { ['color_temp' + postfix]: data.request.colorTemperatureMireds }, data.request.transitionTime);
+  } else {
+    const rgb = kelvinToRGB(miredToKelvin(data.request.colorTemperatureMireds));
+    entity.publishCache.publish('moveToColorTemperature', { ['color' + postfix]: { r: rgb.r, g: rgb.g, b: rgb.b } }, data.request.transitionTime);
+    entity.log.debug(
+      `Command ${command(data)} called for ${target(entity, data.endpoint)} but color_temp property is not available. Converting ${data.request.colorTemperatureMireds} to RGB ${debugStringify(rgb)}.`,
+    );
+  }
+}
+
+/**
+ * Queue a Zigbee XY color payload
+ *
+ * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
+ * @param {SubscribeCommandData<ColorControl.MoveToColorRequest>} data - The Matter XY coordinates and transition time in tenths of a second.
+ * @returns {void} Queues the normalized XY coordinates when the light is on and the target has changed.
+ */
+export function moveToColorCommand(entity: ZigbeeEntity, data: SubscribeCommandData<ColorControl.MoveToColorRequest>): void {
+  saveCommand(entity.platform, data);
+  delete entity.publishCache.cachePayload['color_temp'];
+  if (
+    data.endpoint.getAttribute(OnOff.id, 'onOff') === false ||
+    (data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentXAndCurrentY &&
+      data.endpoint.getAttribute(ColorControl.id, 'currentX') === data.request.colorX &&
+      data.endpoint.getAttribute(ColorControl.id, 'currentY') === data.request.colorY)
+  ) {
+    entity.log.debug(`Command ${command(data)} ignored for ${target(entity, data.endpoint)} light OFF or color unchanged`);
+    return;
+  }
+  entity.log.debug(
+    `Command ${command(data)} called for ${target(entity, data.endpoint)} request: X: ${data.request.colorX} Y: ${data.request.colorY} transition: ${data.request.transitionTime}`,
+  );
+  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
+  entity.publishCache.publish(
+    'moveToColor',
+    { ['color' + postfix]: { x: Math.round((data.request.colorX / 65536) * 10000) / 10000, y: Math.round((data.request.colorY / 65536) * 10000) / 10000 } },
+    data.request.transitionTime,
+  );
+}
+
+/**
+ * Queue a Zigbee color payload with the requested hue and current saturation
+ *
+ * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
+ * @param {SubscribeCommandData<ColorControl.MoveToHueRequest>} data - The Matter hue and transition time in tenths of a second.
+ * @returns {void} Queues the hue in degrees and saturation in percent when the light is on and the target has changed.
+ */
+export function moveToHueCommand(entity: ZigbeeEntity, data: SubscribeCommandData<ColorControl.MoveToHueRequest>): void {
+  saveCommand(entity.platform, data);
+  delete entity.publishCache.cachePayload['color_temp'];
+  if (
+    data.endpoint.getAttribute(OnOff.id, 'onOff') === false ||
+    (data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentHueAndCurrentSaturation &&
+      data.endpoint.getAttribute(ColorControl.id, 'currentHue') === data.request.hue)
+  ) {
+    entity.log.debug(`Command ${command(data)} ignored for ${target(entity, data.endpoint)} light OFF or hue unchanged`);
+    return;
+  }
+  entity.log.debug(`Command ${command(data)} called for ${target(entity, data.endpoint)} request: ${data.request.hue} transition: ${data.request.transitionTime}`);
+  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
+  entity.publishCache.publish(
+    'moveToHue',
+    { ['color' + postfix]: { h: Math.round((data.request.hue / 254) * 360), s: Math.round((data.endpoint.getAttribute(ColorControl.id, 'currentSaturation') / 254) * 100) } },
+    data.request.transitionTime,
+  );
+}
+
+/**
+ * Queue a Zigbee color payload with the current hue and requested saturation
+ *
+ * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
+ * @param {SubscribeCommandData<ColorControl.MoveToSaturationRequest>} data - The Matter saturation and transition time in tenths of a second.
+ * @returns {void} Queues the hue in degrees and saturation in percent when the light is on and the target has changed.
+ */
+export function moveToSaturationCommand(entity: ZigbeeEntity, data: SubscribeCommandData<ColorControl.MoveToSaturationRequest>): void {
+  saveCommand(entity.platform, data);
+  delete entity.publishCache.cachePayload['color_temp'];
+  if (
+    data.endpoint.getAttribute(OnOff.id, 'onOff') === false ||
+    (data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentHueAndCurrentSaturation &&
+      data.endpoint.getAttribute(ColorControl.id, 'currentSaturation') === data.request.saturation)
+  ) {
+    entity.log.debug(`Command ${command(data)} ignored for ${target(entity, data.endpoint)} light OFF or saturation unchanged`);
+    return;
+  }
+  entity.log.debug(`Command ${command(data)} called for ${target(entity, data.endpoint)} request: ${data.request.saturation} transition: ${data.request.transitionTime}`);
+  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
+  entity.publishCache.publish(
+    'moveToSaturation',
+    { ['color' + postfix]: { h: Math.round((data.endpoint.getAttribute(ColorControl.id, 'currentHue') / 254) * 360), s: Math.round((data.request.saturation / 254) * 100) } },
+    data.request.transitionTime,
+  );
+}
+
+/**
+ * Queue a Zigbee color payload with the requested hue and saturation
+ *
+ * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
+ * @param {SubscribeCommandData<ColorControl.MoveToHueAndSaturationRequest>} data - The Matter hue, saturation, and transition time in tenths of a second.
+ * @returns {void} Queues the hue in degrees and saturation in percent when the light is on and the target has changed.
+ */
+export function moveToHueAndSaturationCommand(entity: ZigbeeEntity, data: SubscribeCommandData<ColorControl.MoveToHueAndSaturationRequest>): void {
+  saveCommand(entity.platform, data);
+  delete entity.publishCache.cachePayload['color_temp'];
+  if (
+    data.endpoint.getAttribute(OnOff.id, 'onOff') === false ||
+    (data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentHueAndCurrentSaturation &&
+      data.endpoint.getAttribute(ColorControl.id, 'currentHue') === data.request.hue &&
+      data.endpoint.getAttribute(ColorControl.id, 'currentSaturation') === data.request.saturation)
+  ) {
+    entity.log.debug(`Command ${command(data)} ignored for ${target(entity, data.endpoint)} light OFF or hue/saturation unchanged`);
+    return;
+  }
+  entity.log.debug(
+    `Command ${command(data)} called for ${target(entity, data.endpoint)} request: ${data.request.hue} - ${data.request.saturation} transition: ${data.request.transitionTime}`,
+  );
+  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
+  entity.publishCache.publish(
+    'moveToHueAndSaturation',
+    { ['color' + postfix]: { h: Math.round((data.request.hue / 254) * 360), s: Math.round((data.request.saturation / 254) * 100) } },
+    data.request.transitionTime,
+  );
+}
+
+/**
  * Subscribe an endpoint to the Matter On and Off commands
  *
  * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
@@ -343,4 +492,25 @@ export function subscribeLevelControlCommands(entity: ZigbeeEntity, endpoint: Ma
   endpoint.subscribeCommand(LevelControl, 'stepWithOnOff', (data) => stepWithOnOffCommand(entity, data));
   endpoint.subscribeCommand(LevelControl, 'stop', (data) => stopCommand(entity, data));
   endpoint.subscribeCommand(LevelControl, 'stopWithOnOff', (data) => stopWithOnOffCommand(entity, data));
+}
+
+/**
+ * Subscribe an endpoint to the Matter Color Control commands the plugin forwards
+ *
+ * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
+ * @param {MatterbridgeEndpoint} endpoint - The endpoint with a Color Control server.
+ * @returns {void} Registers the supported Color Control subscriptions.
+ */
+export function subscribeColorControlCommands(entity: ZigbeeEntity, endpoint: MatterbridgeEndpoint): void {
+  if (endpoint.hasAttributeServer(ColorControl, 'colorTemperatureMireds')) {
+    endpoint.subscribeCommand(ColorControl, 'moveToColorTemperature', (data) => moveToColorTemperatureCommand(entity, data));
+  }
+  if (endpoint.hasAttributeServer(ColorControl, 'currentX')) {
+    endpoint.subscribeCommand(ColorControl, 'moveToColor', (data) => moveToColorCommand(entity, data));
+  }
+  if (endpoint.hasAttributeServer(ColorControl, 'currentHue')) {
+    endpoint.subscribeCommand(ColorControl, 'moveToHue', (data) => moveToHueCommand(entity, data));
+    endpoint.subscribeCommand(ColorControl, 'moveToSaturation', (data) => moveToSaturationCommand(entity, data));
+    endpoint.subscribeCommand(ColorControl, 'moveToHueAndSaturation', (data) => moveToHueAndSaturationCommand(entity, data));
+  }
 }

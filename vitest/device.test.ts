@@ -2070,6 +2070,35 @@ describe('Test ZigbeeDevice', () => {
       const l2 = device.getChildEndpointById('l2');
       expect(l2?.deviceTypes.has(extendedColorLight.code)).toBe(true);
       expect(l2?.deviceTypes.has(dimmableLight.code)).toBe(false);
+      if (!l2) throw new Error('Color child endpoint is undefined');
+      expect(await addDevice(aggregator, device)).toBe(true);
+      await invokeBehaviorCommand(l2, 'OnOff', 'on');
+      await vi.waitFor(() => expect(entity?.publishCache.cachePublishTimeout).toBeUndefined(), waitOptions);
+
+      const options = { transitionTime: 0, optionsMask: {}, optionsOverride: {} };
+      const colorTemperatureMireds = 250;
+      const rgb = kelvinToRGB(miredToKelvin(colorTemperatureMireds));
+      publishCommandSpy.mockClear();
+      await invokeBehaviorCommand(l2, 'ColorControl', 'moveToColorTemperature', { ...options, colorTemperatureMireds });
+      await vi.waitFor(() => expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith('moveToColorTemperature', z2mDevice.friendly_name, { color_l2: rgb }), waitOptions);
+
+      const colorCommands = [
+        ['moveToColor', { colorX: 32000, colorY: 30000 }, { color_l2: { x: 0.4883, y: 0.4578 } }],
+        ['moveToHue', { hue: 127, direction: ColorControl.Direction.Shortest }, { color_l2: { h: 180, s: 0 } }],
+        ['moveToSaturation', { saturation: 64 }, { color_l2: { h: 180, s: 25 } }],
+        ['moveToHueAndSaturation', { hue: 127, saturation: 127 }, { color_l2: { h: 180, s: 50 } }],
+      ] as const;
+      for (const [command, request, payload] of colorCommands) {
+        publishCommandSpy.mockClear();
+        await invokeBehaviorCommand(l2, 'ColorControl', command, { ...options, ...request });
+        await vi.waitFor(() => expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith(command, z2mDevice.friendly_name, payload), waitOptions);
+
+        vi.clearAllMocks();
+        await invokeBehaviorCommand(l2, 'ColorControl', command, { ...options, ...request });
+        expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}colorControl${db}.${hk}${command}${db} ignored`));
+        expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
+        expect(publishCommandSpy).not.toHaveBeenCalled();
+      }
     } finally {
       platform.config.scenesPrefix = scenesPrefix;
       registerVirtualDeviceSpy.mockRestore();

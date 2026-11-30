@@ -42,6 +42,7 @@ If you like this project and find it useful, please consider giving it a star on
 ### Changed
 
 - [zigbeeEntity]: Use shared subscriptions for Matter Identify, On/Off (including Toggle), MoveToLevel, and MoveToLevelWithOnOff on devices and groups.
+- [zigbeeEntity]: Subscribe devices and groups to Matter Color Control commands based on the endpoint's attributes.
 - [zigbeeEntity]: Extract command batching and feedback suppression into `PublishCache`.
 - [test]: Cover Matter command forwarding, child endpoint routing, and publish cache behavior.
 - [zigbeeEntity]: Split device, group, and mapping implementations into dedicated modules (`src/device.ts`, `src/group.ts`, `src/mapping.ts`).

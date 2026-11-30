@@ -61,7 +61,7 @@ import {
 import { ClusterId, type Semtag } from 'matterbridge/matter/types';
 import { isValidNumber } from 'matterbridge/utils';
 
-import { identifyCommand, subscribeLevelControlCommands, subscribeOnOffCommands } from './commands.js';
+import { identifyCommand, subscribeColorControlCommands, subscribeLevelControlCommands, subscribeOnOffCommands } from './commands.js';
 import { type BehaviorOptions, binaryDeviceType, createBinaryValve, ZigbeeEntity } from './entity.js';
 import { z2ms } from './mapping.js';
 import type { ZigbeePlatform } from './module.js';
@@ -626,18 +626,7 @@ export class ZigbeeDevice extends ZigbeeEntity {
       }
 
       if (endpoint.hasClusterServer(ColorControl)) {
-        /* v8 ignore else -- Both the temperature-only server and the default color server include this attribute. */
-        if (endpoint.hasAttributeServer(ColorControl, 'colorTemperatureMireds')) {
-          endpoint.addCommandHandler('moveToColorTemperature', zigbeeDevice.moveToColorTemperatureCommandHandler.bind(zigbeeDevice));
-        }
-        if (endpoint.hasAttributeServer(ColorControl, 'currentX')) {
-          endpoint.addCommandHandler('moveToColor', zigbeeDevice.moveToColorCommandHandler.bind(zigbeeDevice));
-        }
-        if (endpoint.hasAttributeServer(ColorControl, 'currentHue')) {
-          endpoint.addCommandHandler('moveToHue', zigbeeDevice.moveToHueCommandHandler.bind(zigbeeDevice));
-          endpoint.addCommandHandler('moveToSaturation', zigbeeDevice.moveToSaturationCommandHandler.bind(zigbeeDevice));
-          endpoint.addCommandHandler('moveToHueAndSaturation', zigbeeDevice.moveToHueAndSaturationCommandHandler.bind(zigbeeDevice));
-        }
+        subscribeColorControlCommands(zigbeeDevice, endpoint);
       }
     }
 
@@ -653,11 +642,6 @@ export class ZigbeeDevice extends ZigbeeEntity {
           global: WindowCovering.MovementStatus.Stopped,
           lift: WindowCovering.MovementStatus.Stopped,
         };
-        /*
-        if (zigbeeDevice.propertyMap.has('position'))
-          await zigbeeDevice.bridgedDevice?.setAttribute(WindowCovering.id, 'targetPositionLiftPercent100ths', 0, zigbeeDevice.log);
-        else await zigbeeDevice.bridgedDevice?.setWindowCoveringTargetAndCurrentPosition(0);
-        */
         zigbeeDevice.publishCommand('upOrOpen', device.friendly_name, { state: 'OPEN' });
       });
       zigbeeDevice.bridgedDevice.addCommandHandler('downOrClose', ({ attributes }) => {
@@ -667,11 +651,6 @@ export class ZigbeeDevice extends ZigbeeEntity {
           global: WindowCovering.MovementStatus.Stopped,
           lift: WindowCovering.MovementStatus.Stopped,
         };
-        /*
-        if (zigbeeDevice.propertyMap.has('position'))
-          await zigbeeDevice.bridgedDevice?.setAttribute(WindowCovering.id, 'targetPositionLiftPercent100ths', 10000, zigbeeDevice.log);
-        else await zigbeeDevice.bridgedDevice?.setWindowCoveringTargetAndCurrentPosition(10000);
-        */
         zigbeeDevice.publishCommand('downOrClose', device.friendly_name, { state: 'CLOSE' });
       });
       zigbeeDevice.bridgedDevice.addCommandHandler('stopMotion', ({ attributes }) => {
@@ -691,11 +670,6 @@ export class ZigbeeDevice extends ZigbeeEntity {
           global: WindowCovering.MovementStatus.Stopped,
           lift: WindowCovering.MovementStatus.Stopped,
         };
-        /*
-        if (zigbeeDevice.propertyMap.has('position'))
-          await zigbeeDevice.bridgedDevice?.setAttribute(WindowCovering.id, 'targetPositionLiftPercent100ths', liftPercent100thsValue, zigbeeDevice.log);
-        else await zigbeeDevice.bridgedDevice?.setWindowCoveringTargetAndCurrentPosition(liftPercent100thsValue);
-        */
         zigbeeDevice.publishCommand('goToLiftPercentage', device.friendly_name, { position: (10000 - liftPercent100thsValue) / 100 });
       });
     }

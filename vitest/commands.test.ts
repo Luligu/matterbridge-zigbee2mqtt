@@ -9,7 +9,7 @@ import path from 'node:path';
 
 import type { CommandHandlerData, MatterbridgeEndpoint } from 'matterbridge';
 import { AnsiLogger, db, hk, ign, LogLevel, or, rs } from 'matterbridge/logger';
-import { LevelControl } from 'matterbridge/matter/clusters';
+import { ColorControl, LevelControl } from 'matterbridge/matter/clusters';
 import { setupTest } from 'matterbridge/test-utils/vitest';
 import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from 'vitest';
 
@@ -26,6 +26,7 @@ import {
   stepWithOnOffCommand,
   stopCommand,
   stopWithOnOffCommand,
+  subscribeColorControlCommands,
 } from '../src/commands.js';
 import type { ZigbeeEntity } from '../src/entity.js';
 import type { ZigbeePlatform } from '../src/module.js';
@@ -213,5 +214,20 @@ describe('command listeners', () => {
     expect(appendFile).toHaveBeenCalledExactlyOnceWith(commandLogPath, expect.stringContaining(` - ${deviceName} ${command} {}\n`));
     expect(publish).toHaveBeenCalledExactlyOnceWith(command, { ['state' + postfix]: expectedState });
     expect(setAttributes.mock.calls).toEqual(expectedState === 'ON' ? [[endpoint, postfix || undefined]] : []);
+  });
+});
+
+describe('Color Control subscriptions', () => {
+  test('should subscribe only to MoveToColor when the endpoint exposes XY without color temperature or hue', () => {
+    const entity = { platform } as ZigbeeEntity;
+    const subscribeCommand = vi.fn();
+    const endpoint = {
+      hasAttributeServer: (cluster: unknown, attribute: string) => cluster === ColorControl && attribute === 'currentX',
+      subscribeCommand,
+    } as unknown as MatterbridgeEndpoint;
+
+    subscribeColorControlCommands(entity, endpoint);
+
+    expect(subscribeCommand).toHaveBeenCalledExactlyOnceWith(ColorControl, 'moveToColor', expect.any(Function));
   });
 });

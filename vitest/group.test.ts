@@ -10,7 +10,7 @@ const MATTER_CREATE_ONLY = true;
 
 import { invokeBehaviorCommand, invokeSubscribeHandler, MatterbridgeEndpoint, onOffLight, onOffLightSwitch, onOffPlugInUnit, pump, waterValve } from 'matterbridge';
 import { db, debugStringify, hk, ign, LogLevel, rs } from 'matterbridge/logger';
-import { ColorControl, Thermostat, ValveConfigurationAndControl, WindowCovering } from 'matterbridge/matter/clusters';
+import { ColorControl, OnOff, Thermostat, ValveConfigurationAndControl, WindowCovering } from 'matterbridge/matter/clusters';
 import {
   addDevice,
   aggregator,
@@ -27,6 +27,7 @@ import {
   startServerNode,
   stopServerNode,
 } from 'matterbridge/test-utils/vitest';
+import { kelvinToRGB, miredToKelvin } from 'matterbridge/utils';
 
 import { ZigbeeGroup } from '../src/group.js';
 import type { ZigbeePlatform } from '../src/module.js';
@@ -307,16 +308,17 @@ describe('Test ZigbeeGroup', () => {
     expect(device.getAttribute('OnOff', 'onOff')).toBe(false);
     expect(device.getAttribute('LevelControl', 'currentLevel')).toBe(1);
 
-    await invokeBehaviorCommand(device, 'ColorControl', 'moveToColorTemperature', { colorX: 25000, colorY: 25000, transitionTime: 10, optionsMask: 1, optionsOverride: 1 });
-    expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining(`Command moveToColorTemperature ignored`));
-    await invokeBehaviorCommand(device, 'ColorControl', 'moveToColor', { colorTemperatureMireds: 250, transitionTime: 10, optionsMask: 1, optionsOverride: 1 });
-    expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining(`Command moveToColor ignored`));
-    await invokeBehaviorCommand(device, 'ColorControl', 'moveToHue', { hue: 125, transitionTime: 10, optionsMask: 1, optionsOverride: 1 });
-    expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining(`Command moveToHue ignored`));
-    await invokeBehaviorCommand(device, 'ColorControl', 'moveToSaturation', { saturation: 100, transitionTime: 10, optionsMask: 1, optionsOverride: 1 });
-    expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining(`Command moveToSaturation ignored`));
-    await invokeBehaviorCommand(device, 'ColorControl', 'moveToHueAndSaturation', { hue: 125, saturation: 100, transitionTime: 10, optionsMask: 1, optionsOverride: 1 });
-    expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining(`Command moveToHueAndSaturation ignored`));
+    const colorOptions = { transitionTime: 10, optionsMask: executeTrue, optionsOverride: executeTrue };
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToColorTemperature', { colorTemperatureMireds: 250, ...colorOptions });
+    expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToColorTemperature${db} ignored`));
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToColor', { colorX: 25000, colorY: 25000, ...colorOptions });
+    expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToColor${db} ignored`));
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToHue', { hue: 125, direction: ColorControl.Direction.Up, ...colorOptions });
+    expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToHue${db} ignored`));
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToSaturation', { saturation: 100, ...colorOptions });
+    expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToSaturation${db} ignored`));
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToHueAndSaturation', { hue: 125, saturation: 100, ...colorOptions });
+    expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToHueAndSaturation${db} ignored`));
 
     // Test updates from Z2M
     let payload: Payload;
@@ -344,6 +346,12 @@ describe('Test ZigbeeGroup', () => {
         LogLevel.INFO,
         `${db}MQTT message for device ${(entity as any).ien}${z2mGroup.friendly_name}${rs}${db} payload: ${debugStringify(payload)}`,
       );
+    }, waitOptions);
+
+    publishCommandSpy.mockClear();
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToHueAndSaturation', { hue: 127, saturation: 127, ...colorOptions });
+    await vi.waitFor(() => {
+      expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith('moveToHueAndSaturation', friendlyName, { color: { h: 180, s: 50 }, transition: 1 });
     }, waitOptions);
 
     vi.clearAllMocks();
@@ -587,6 +595,100 @@ describe('Test ZigbeeGroup', () => {
       expect(await addDevice(aggregator, endpoint)).toBe(true);
       await invokeBehaviorCommand(endpoint, 'OnOff', 'on');
       await vi.waitFor(() => expect(publishCommandSpy).toHaveBeenCalledWith('on', group.friendly_name, { state: 'ON' }), waitOptions);
+    } finally {
+      entity.destroy();
+    }
+  });
+
+  test('should forward color temperature as RGB when a color light group has no Zigbee color temperature property', async () => {
+    const devices = platform.z2mBridgeDevices;
+    const source = devices?.find((device) => device.friendly_name === 'Moes RGBCCT light bulb');
+    if (!devices || !source?.definition) throw new Error('Z2M light fixture not found');
+    const member = {
+      ...source,
+      ieee_address: '0x00000000000000c3',
+      definition: {
+        ...source.definition,
+        exposes: source.definition.exposes.map((expose) =>
+          expose.features ? { ...expose, features: expose.features.filter((feature) => feature.name !== 'color_temp') } : expose,
+        ),
+      },
+    };
+    const group: BridgeGroup = {
+      id: 9210,
+      friendly_name: 'RGB light group',
+      description: '',
+      members: [{ ieee_address: member.ieee_address, endpoint: 1 }],
+      scenes: [],
+    };
+
+    platform.z2mBridgeDevices = [...devices, member];
+    const entity = await ZigbeeGroup.create(platform, group).finally(() => {
+      platform.z2mBridgeDevices = devices;
+    });
+    try {
+      const endpoint = entity.bridgedDevice;
+      if (!endpoint) throw new Error('MatterbridgeEndpoint is undefined');
+      entity.publishCache.cachePublishTimeoutTime = 1;
+      expect(await addDevice(aggregator, endpoint)).toBe(true);
+      await endpoint.setAttribute(OnOff, 'onOff', true);
+
+      const colorTemperatureMireds = 250;
+      await invokeBehaviorCommand(endpoint, 'ColorControl', 'moveToColorTemperature', { colorTemperatureMireds, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+      const rgb = kelvinToRGB(miredToKelvin(colorTemperatureMireds));
+      await vi.waitFor(() => expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith('moveToColorTemperature', group.friendly_name, { color: rgb }), waitOptions);
+    } finally {
+      entity.destroy();
+    }
+  });
+
+  test('should configure a CT-only ColorControl server for color temperature light groups', async () => {
+    const devices = platform.z2mBridgeDevices;
+    const source = devices?.find((device) => device.friendly_name === 'Moes RGBCCT light bulb');
+    if (!devices || !source?.definition) throw new Error('Z2M light fixture not found');
+    const member = {
+      ...source,
+      ieee_address: '0x00000000000000c4',
+      definition: {
+        ...source.definition,
+        exposes: source.definition.exposes.map((expose) => (expose.features ? { ...expose, features: expose.features.filter((feature) => feature.property !== 'color') } : expose)),
+      },
+    };
+    const group: BridgeGroup = {
+      id: 9211,
+      friendly_name: 'CT light group',
+      description: '',
+      members: [{ ieee_address: member.ieee_address, endpoint: 1 }],
+      scenes: [],
+    };
+
+    platform.z2mBridgeDevices = [...devices, member];
+    const entity = await ZigbeeGroup.create(platform, group).finally(() => {
+      platform.z2mBridgeDevices = devices;
+    });
+    try {
+      const endpoint = entity.bridgedDevice;
+      if (!endpoint) throw new Error('MatterbridgeEndpoint is undefined');
+      expect(endpoint.hasClusterServer(ColorControl)).toBe(true);
+      expect(endpoint.hasAttributeServer(ColorControl, 'colorTemperatureMireds')).toBe(true);
+      expect(endpoint.hasAttributeServer(ColorControl, 'currentX')).toBe(false);
+      expect(endpoint.hasAttributeServer(ColorControl, 'currentHue')).toBe(false);
+
+      entity.publishCache.cachePublishTimeoutTime = 1;
+      expect(await addDevice(aggregator, endpoint)).toBe(true);
+      await endpoint.setAttribute(OnOff, 'onOff', true);
+
+      const colorTemperatureMireds = 300;
+      await invokeBehaviorCommand(endpoint, 'ColorControl', 'moveToColorTemperature', {
+        colorTemperatureMireds,
+        transitionTime: 0,
+        optionsMask: {},
+        optionsOverride: {},
+      });
+      await vi.waitFor(
+        () => expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith('moveToColorTemperature', group.friendly_name, { color_temp: colorTemperatureMireds }),
+        waitOptions,
+      );
     } finally {
       entity.destroy();
     }
