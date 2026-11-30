@@ -123,8 +123,7 @@ describe('TestZigbee2MQTT', () => {
 
     // @ts-expect-error private method access for test
     z.writeBufferJSON('ok', Buffer.from(JSON.stringify({ ok: true })));
-    await wait(50);
-    expect(JSON.parse(fs.readFileSync(path.join(dataPath, 'ok.json'), 'utf-8'))).toEqual({ ok: true });
+    await vi.waitFor(() => expect(JSON.parse(fs.readFileSync(path.join(dataPath, 'ok.json'), 'utf-8'))).toEqual({ ok: true }));
 
     const fileDataPath = path.join(HOMEDIR, 'z2m-buffer-json-file');
     fs.writeFileSync(fileDataPath, 'not a directory');
