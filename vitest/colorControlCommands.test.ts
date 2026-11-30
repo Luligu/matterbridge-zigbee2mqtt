@@ -193,14 +193,29 @@ describe('Color Control relative command listeners', () => {
   });
 
   test.each([
-    ['moveColor', moveColorCommand, { rateX: 100, rateY: -100 }, false, undefined, { x: 0.4883, y: 0.4578 }],
-    ['stepColor', stepColorCommand, { stepX: 1000, stepY: -1000, transitionTime: 10 }, false, 10, { x: 0.5035, y: 0.4425 }],
-    ['stepColor', stepColorCommand, { stepX: 40000, stepY: -40000, transitionTime: 0 }, true, 0, { x: 0.9961, y: 0 }],
-  ] as const)('should queue the final XY color for %s with %j when child is %s', (command, listener, request, child, transitionTime, expectedColor) => {
-    const { calls } = runCommand(listener, 'colorControl', command, request, { child, attributes: { currentX: 32000, currentY: 30000 } });
+    ['moveColor', moveColorCommand, { rateX: 100, rateY: -100 }, false, undefined, { currentX: 32000, currentY: 30000 }, { x: 0.4883, y: 0.4578 }],
+    ['stepColor', stepColorCommand, { stepX: 1000, stepY: -1000, transitionTime: 10 }, false, 10, { currentX: 33000, currentY: 29000 }, { x: 0.5035, y: 0.4425 }],
+    ['stepColor', stepColorCommand, { stepX: 40000, stepY: -40000, transitionTime: 0 }, true, 0, { currentX: 72000, currentY: -10000 }, { x: 0.9961, y: 0 }],
+  ] as const)('should queue the pending XY color for %s with %j when child is %s', (command, listener, request, child, transitionTime, pending, expectedColor) => {
+    const { calls } = runCommand(listener, 'colorControl', command, request, { child, pending });
 
     expect(calls).toEqual([['publish', command, { [child ? 'color_left' : 'color']: expectedColor }, transitionTime]]);
   });
+
+  test.each([
+    ['moveColor', moveColorCommand, { rateX: 100, rateY: -100 }, undefined, { x: 0.3353, y: 0.4082 }],
+    ['stepColor', stepColorCommand, { stepX: 1000, stepY: -1000, transitionTime: 10 }, 10, { x: 0.1933, y: 0.3251 }],
+  ] as const)(
+    'should publish the XY converted by the command and not the stale attributes for %s in hue and saturation mode',
+    (command, listener, request, transitionTime, expectedColor) => {
+      const { calls } = runCommand(listener, 'colorControl', command, request, {
+        attributes: { colorMode: ColorControl.ColorMode.CurrentHueAndCurrentSaturation, currentX: 23000, currentY: 21000 },
+        pending: { colorMode: ColorControl.ColorMode.CurrentXAndCurrentY, currentX: command === 'moveColor' ? 21975 : 12669, currentY: command === 'moveColor' ? 26750 : 21309 },
+      });
+
+      expect(calls).toEqual([['publish', command, { color: expectedColor }, transitionTime]]);
+    },
+  );
 
   test.each([
     ['moveColorTemperature', moveColorTemperatureCommand, { moveMode: Up, rate: 30, ...noLimits }, physical, false, undefined, 500],

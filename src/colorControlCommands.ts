@@ -22,6 +22,7 @@
  */
 
 import type { MatterbridgeEndpoint, SubscribeCommandData } from 'matterbridge';
+import { MatterbridgeColorControlServer } from 'matterbridge/behaviors';
 import { debugStringify } from 'matterbridge/logger';
 import { ColorControl, OnOff } from 'matterbridge/matter/clusters';
 import { kelvinToRGB, miredToKelvin } from 'matterbridge/utils';
@@ -345,14 +346,29 @@ function publishFinalColorTemperature(entity: ZigbeeEntity, data: SubscribeComma
 }
 
 /**
+ * Read the XY coordinates of the Color Control cluster inside the transaction of the command
+ *
+ * The listener runs before the transaction is committed, so `getAttribute()` still returns the values
+ * from before the command. The agent of the command context returns the pending ones, which already
+ * include the color mode switch (e.g. the conversion from hue and saturation to XY) and the step.
+ *
+ * @param {SubscribeCommandData<unknown>} data - The executed MoveColor or StepColor command.
+ * @returns {{ currentX: number; currentY: number }} The pending XY coordinates in Matter units.
+ */
+function transactionColor(data: SubscribeCommandData<unknown>): { currentX: number; currentY: number } {
+  const { currentX, currentY } = data.endpoint.agentFor(data.context).get(MatterbridgeColorControlServer).state;
+  return { currentX, currentY };
+}
+
+/**
  * Queue the final XY color of a Move or Step command as a Zigbee XY color
  *
  * Zigbee2MQTT has no converter to move or step the XY color. The plugin sends the final state
  * instead: Matterbridge sets the cluster straight to the destination of the command, so the
  * light gets those XY coordinates, as MoveToColor does.
  *
- * The listener runs before the cluster shows the new values, so the caller computes the destination
- * from the request and the current values.
+ * The listener runs before the transaction of the command is committed, so the caller reads the
+ * destination with {@link transactionColor}.
  *
  * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
  * @param {SubscribeCommandData<unknown>} data - The executed MoveColor or StepColor command.
@@ -386,8 +402,10 @@ export function moveColorCommand(entity: ZigbeeEntity, data: SubscribeCommandDat
     return;
   }
   entity.log.debug(`Command ${command(data)} called for ${target(entity, data.endpoint)} rate: X: ${data.request.rateX} Y: ${data.request.rateY} steps/s`);
-  // Matterbridge does not animate the move and a continuous XY move has no destination, so the cluster keeps the current XY coordinates.
-  publishFinalColor(entity, data, data.endpoint.getAttribute(ColorControl.id, 'currentX'), data.endpoint.getAttribute(ColorControl.id, 'currentY'));
+  // Matterbridge does not animate the move and a continuous XY move has no destination, so the cluster keeps the current XY coordinates,
+  // converted from hue and saturation or color temperature when the command switches the color mode to XY.
+  const { currentX, currentY } = transactionColor(data);
+  publishFinalColor(entity, data, currentX, currentY);
 }
 
 /**
@@ -395,7 +413,7 @@ export function moveColorCommand(entity: ZigbeeEntity, data: SubscribeCommandDat
  *
  * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
  * @param {SubscribeCommandData<ColorControl.StepColorRequest>} data - The executed StepColor command, with transition time in tenths of a second.
- * @returns {void} Queues the current XY coordinates plus the steps, within the Matter XY range, when the light is on.
+ * @returns {void} Queues the XY coordinates after the step, within the Matter XY range, when the light is on.
  */
 export function stepColorCommand(entity: ZigbeeEntity, data: SubscribeCommandData<ColorControl.StepColorRequest>): void {
   saveCommand(entity.platform, data);
@@ -407,9 +425,10 @@ export function stepColorCommand(entity: ZigbeeEntity, data: SubscribeCommandDat
   entity.log.debug(
     `Command ${command(data)} called for ${target(entity, data.endpoint)} size: X: ${data.request.stepX} Y: ${data.request.stepY} transition: ${data.request.transitionTime}`,
   );
-  // Matter limits the XY coordinates to 0xfeff.
-  const colorX = Math.min(Math.max(data.endpoint.getAttribute(ColorControl.id, 'currentX') + data.request.stepX, 0), 0xfeff);
-  const colorY = Math.min(Math.max(data.endpoint.getAttribute(ColorControl.id, 'currentY') + data.request.stepY, 0), 0xfeff);
+  // The pending coordinates already include the step and the conversion from the previous color mode. Matter limits them to 0xfeff.
+  const { currentX, currentY } = transactionColor(data);
+  const colorX = Math.min(Math.max(currentX, 0), 0xfeff);
+  const colorY = Math.min(Math.max(currentY, 0), 0xfeff);
   publishFinalColor(entity, data, colorX, colorY, data.request.transitionTime);
 }
 

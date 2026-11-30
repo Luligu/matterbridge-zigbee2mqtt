@@ -23,6 +23,8 @@ export interface CommandOptions {
   child?: boolean;
   /** The attribute values of the endpoint, for every cluster. */
   attributes?: Record<string, number | boolean | null>;
+  /** The pending attribute values of the command transaction, read through the agent of the command context. They default to the attributes. */
+  pending?: Record<string, number | boolean | null>;
   /** The attributes the endpoint has a server for. */
   attributeServers?: readonly string[];
   /** The Zigbee2MQTT properties of the entity. */
@@ -90,6 +92,7 @@ function createFixture(options: CommandOptions): CommandFixture {
     maybeNumber: 3,
     log: { debug: vi.fn<AnsiLogger['debug']>() },
     getAttribute: (_cluster: unknown, attribute: string) => options.attributes?.[attribute],
+    agentFor: (): { get: () => { state: Record<string, number | boolean | null> } } => ({ get: () => ({ state: options.pending ?? options.attributes ?? {} }) }),
     hasAttributeServer: (_cluster: unknown, attribute: string) => options.attributeServers?.includes(attribute) ?? false,
     subscribeCommand,
   } as unknown as MatterbridgeEndpoint;

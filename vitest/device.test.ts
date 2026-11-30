@@ -26,6 +26,7 @@ import {
   pump,
   waterValve,
 } from 'matterbridge';
+import { MatterbridgeColorControlServer } from 'matterbridge/behaviors';
 import { db, debugStringify, hk, idn, LogLevel, rs } from 'matterbridge/logger';
 import {
   AirQuality,
@@ -1124,7 +1125,12 @@ describe('Test ZigbeeDevice', () => {
     ] as const;
     for (const [command, request, payload] of relativeColorCommands) {
       publishCommandSpy.mockClear();
-      await invokeBehaviorCommand(device, ColorControl, `ColorControl.${command}`, request);
+      if (command === 'stepColor' || command === 'moveColor') {
+        // The listener reads the pending XY through the agent of the command context: invokeBehaviorCommand wraps the context in a proxy, so run the command with the real one.
+        await device.act(async (agent) => agent.get(MatterbridgeColorControlServer)[command](request as never));
+      } else {
+        await invokeBehaviorCommand(device, ColorControl, `ColorControl.${command}`, request);
+      }
       await vi.waitFor(() => expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith(command, friendlyName, payload), waitOptions);
     }
     await vi.waitFor(() => expect(entity.publishCache.cachePublishTimeout).toBeUndefined(), waitOptions);

@@ -58,6 +58,7 @@ If you like this project and find it useful, please consider giving it a star on
 
 - [zigbeeGroup]: Remove duplicate plugin debug logs for Matter Identify commands.
 - [zigbeeEntity]: Clamp Matter MoveToLevel and MoveToLevelWithOnOff requests to the endpoint's level bounds before forwarding them.
+- [zigbeeEntity]: Send the XY color converted by Matterbridge for Matter MoveColor and StepColor when the light was in hue and saturation or color temperature mode.
 - [light]: Ignore brightness and color reports for two seconds after publishing an OFF state so fade-out values do not overwrite stored Matter attributes.
 
 <a href="https://www.buymeacoffee.com/luligugithub"><img src="https://matterbridge.io/assets/bmc-button.svg" alt="Buy me a coffee" width="80"></a>
