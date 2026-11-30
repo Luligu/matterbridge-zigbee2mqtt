@@ -8,9 +8,9 @@ const NAME = 'Entity';
 const MATTER_PORT = 6001;
 const MATTER_CREATE_ONLY = true;
 
-import type { MatterbridgeEndpoint, PlatformMatterbridge } from 'matterbridge';
+import { type MatterbridgeEndpoint, type PlatformMatterbridge, waterValve } from 'matterbridge';
 import { CYAN, db, debugStringify, LogLevel } from 'matterbridge/logger';
-import { PowerSource, Thermostat } from 'matterbridge/matter/clusters';
+import { DoorLock, PowerSource, Thermostat } from 'matterbridge/matter/clusters';
 import {
   createServerNode,
   createTestEnvironment,
@@ -260,6 +260,215 @@ describe('Test ZigbeeEntity', () => {
     (entity.bridgedDevice as any).getChildEndpointById.mockImplementationOnce(() => {});
     (entity as any).updateAttributeIfChanged(mainEndpoint, 'missing_child', Thermostat.id, 'systemMode', 4);
     expect(mainEndpoint.setAttribute).toHaveBeenLastCalledWith(Thermostat.id, 'systemMode', 4);
+
+    entity.destroy();
+  });
+
+  test('MESSAGE update logs State update, skips duplicates after the window, and uses the platform log level', () => {
+    const debug = platform.config.debug;
+    const registered = platform.z2mDevicesRegistered;
+    platform.config.debug = false;
+    platform.z2mDevicesRegistered = false;
+    const entity = new ZigbeeEntity(platform, { id: 9010, friendly_name: 'State update entity', description: '', members: [], scenes: [] });
+    try {
+      // No bridged device
+      platform.z2m.emit('MESSAGE-State update entity', { state: 'ON' });
+      expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining('Skipping (no device) State update for accessory State update entity'));
+
+      // Same payload again after the 60 seconds window: not skipped by the first check but by the second one
+      vi.useFakeTimers();
+      vi.setSystemTime(Date.now() + 61000);
+      vi.clearAllMocks();
+      platform.z2m.emit('MESSAGE-State update entity', { state: 'ON' });
+      expect(loggerDebugSpy).not.toHaveBeenCalledWith(expect.stringContaining('Skipping (no device)'));
+      expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining('*Incoming MQTT message'));
+      vi.useRealTimers();
+
+      // Skipping (state is OFF), (no update) and (no update) keys wording
+      entity.bridgedDevice = {} as MatterbridgeEndpoint;
+      platform.z2m.emit('MESSAGE-State update entity', { state: 'OFF', brightness: 10 });
+      expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining('Skipping color attributes update (state is OFF) State update for accessory State update entity'));
+      expect(loggerInfoSpy).toHaveBeenCalledWith(expect.stringContaining('State update for device'));
+
+      entity.publishCache.noUpdate = true;
+      entity.publishCache.noUpdateKeys = undefined;
+      platform.z2m.emit('MESSAGE-State update entity', { state: 'ON', power: 5 });
+      expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining('Skipping (no update) State update for accessory State update entity'));
+    } finally {
+      vi.useRealTimers();
+      platform.config.debug = debug;
+      platform.z2mDevicesRegistered = registered;
+      entity.destroy();
+    }
+  });
+
+  test('MESSAGE update skips an unchanged payload within the window for both registration states', () => {
+    const registered = platform.z2mDevicesRegistered;
+    const entity = new ZigbeeEntity(platform, { id: 9018, friendly_name: 'Duplicate entity', description: '', members: [], scenes: [] });
+    try {
+      for (const [flag, text] of [
+        [true, 'Skipping (not changed) MQTT message for accessory Duplicate entity'],
+        [false, 'Skipping (not changed) State update for accessory Duplicate entity'],
+      ] as const) {
+        platform.z2mDevicesRegistered = flag;
+        platform.z2m.emit('MESSAGE-Duplicate entity', { state: 'ON', linkquality: flag ? 1 : 2 });
+        vi.clearAllMocks();
+        platform.z2m.emit('MESSAGE-Duplicate entity', { state: 'ON', linkquality: flag ? 3 : 4 });
+        expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining(text));
+      }
+    } finally {
+      platform.z2mDevicesRegistered = registered;
+      entity.destroy();
+    }
+  });
+
+  test('MESSAGE update stops when the bridged device disappears while processing the payload', () => {
+    const entity = new ZigbeeEntity(platform, { id: 9011, friendly_name: 'Vanishing device', description: '', members: [], scenes: [] });
+    entity.bridgedDevice = {} as MatterbridgeEndpoint;
+    const debugSpy = vi.spyOn(entity.log, 'debug').mockImplementation((message: string) => {
+      if (message.includes('not found in propertyMap')) entity.bridgedDevice = undefined;
+    });
+    try {
+      platform.z2m.emit('MESSAGE-Vanishing device', { unknown_a: 1, unknown_b: 2 });
+      expect(debugSpy.mock.calls.filter(([message]) => message.includes('not found in propertyMap'))).toHaveLength(1);
+    } finally {
+      debugSpy.mockRestore();
+      entity.destroy();
+    }
+  });
+
+  test('MESSAGE update ignores unknown actions, unknown moving values and invalid colors', () => {
+    const entity = new ZigbeeEntity(platform, { id: 9012, friendly_name: 'Edge payloads', description: '', members: [], scenes: [] });
+    const updateSpy = vi.spyOn(entity as any, 'updateAttributeIfChanged').mockImplementation(() => {});
+    (entity as any).isDevice = true;
+    entity.bridgedDevice = { getChildEndpointById: vi.fn() } as unknown as MatterbridgeEndpoint;
+    (entity as any).propertyMap.set('action_single', { name: 'action', type: '', endpoint: 'missing_child', action: 'Single' });
+    try {
+      platform.z2m.emit('MESSAGE-Edge payloads', { action: 'single' });
+      expect((entity.bridgedDevice as any).getChildEndpointById).toHaveBeenCalledWith('missing_child');
+
+      platform.z2m.emit('MESSAGE-Edge payloads', { moving: 'SIDEWAYS', motor_state: 'sideways' });
+      platform.z2m.emit('MESSAGE-Edge payloads', { color: { hue: 400, saturation: 50 }, color_mode: 'hs' });
+      platform.z2m.emit('MESSAGE-Edge payloads', { color: { x: 2, y: 0.5 }, color_mode: 'xy' });
+      expect(updateSpy).not.toHaveBeenCalled();
+    } finally {
+      updateSpy.mockRestore();
+      entity.destroy();
+    }
+  });
+
+  test('ONLINE message does nothing without a numbered bridged device', () => {
+    const entity = new ZigbeeEntity(platform, { id: 9013, friendly_name: 'Online without device', description: '', members: [], scenes: [] });
+    try {
+      platform.z2m.emit('ONLINE-Online without device');
+      expect(loggerInfoSpy).toHaveBeenCalledWith(expect.stringContaining('ONLINE message for device'));
+    } finally {
+      entity.destroy();
+    }
+  });
+
+  test('addBridgedDeviceBasicInformation falls back on missing versions, definition and entity kind', () => {
+    const entity = new ZigbeeEntity(platform, { id: 9014, friendly_name: 'Basic information', description: '', members: [], scenes: [] });
+    const createSpy = vi.fn();
+    entity.bridgedDevice = { createDefaultBridgedDeviceBasicInformationClusterServer: createSpy } as unknown as MatterbridgeEndpoint;
+    const bridgeInfo = platform.z2mBridgeInfo;
+    const matterbridgeVersion = platform.matterbridge.matterbridgeVersion;
+    platform.z2mBridgeInfo = undefined;
+    (platform.matterbridge as any).matterbridgeVersion = '';
+    try {
+      // A device without definition uses manufacturer and model_id
+      (entity as any).isDevice = true;
+      (entity as any).device = { friendly_name: 'Plain device', manufacturer: 'Maker', model_id: 'Model' };
+      (entity as any).addBridgedDeviceBasicInformation();
+      expect(createSpy).toHaveBeenLastCalledWith('Plain device', expect.anything(), 0xfff1, 'Maker', 'Model', 1, 'undefined (commit undefined)', 1, 'unknown');
+
+      // Neither a device nor a group
+      createSpy.mockClear();
+      (entity as any).isDevice = false;
+      (entity as any).isGroup = false;
+      expect((entity as any).addBridgedDeviceBasicInformation()).toBe(entity.bridgedDevice);
+      expect(createSpy).not.toHaveBeenCalled();
+    } finally {
+      platform.z2mBridgeInfo = bridgeInfo;
+      (platform.matterbridge as any).matterbridgeVersion = matterbridgeVersion;
+      entity.destroy();
+    }
+  });
+
+  test('configure skips the DoorLock events when the bridged device has no number', async () => {
+    const entity = new ZigbeeEntity(platform, { id: 9015, friendly_name: 'Lock without number', description: '', members: [], scenes: [] });
+    const triggerEvent = vi.fn();
+    entity.bridgedDevice = {
+      deviceName: 'Lock',
+      maybeNumber: undefined,
+      hasClusterServer: vi.fn((cluster: number) => cluster === DoorLock.id),
+      getAttribute: vi.fn(() => DoorLock.LockState.Locked),
+      triggerEvent,
+    } as unknown as MatterbridgeEndpoint;
+    await entity.configure();
+    expect(triggerEvent).not.toHaveBeenCalled();
+    entity.destroy();
+  });
+
+  test('updateAttributeIfChanged logs the child endpoint name when cluster, attribute or lookup value is missing', () => {
+    const entity = new ZigbeeEntity(platform, { id: 9016, friendly_name: 'Child logs', description: '', members: [], scenes: [] });
+    const makeEndpoint = (clusterPresent: boolean, attributePresent: boolean): any => ({
+      name: 'Child',
+      number: 2,
+      hasClusterServer: vi.fn(() => clusterPresent),
+      hasAttributeServer: vi.fn(() => attributePresent),
+      getAttribute: vi.fn(),
+      setAttribute: vi.fn(),
+    });
+    const main = makeEndpoint(true, true);
+    const noCluster = makeEndpoint(false, true);
+    const noAttribute = makeEndpoint(true, false);
+    const noLookup = makeEndpoint(true, true);
+    const getChild = vi.fn();
+    entity.bridgedDevice = { getChildEndpointById: getChild } as unknown as MatterbridgeEndpoint;
+
+    getChild.mockReturnValueOnce(noCluster);
+    (entity as any).updateAttributeIfChanged(main, 'child_1', Thermostat.id, 'systemMode', 1);
+    expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining('not found: is z2m converter exposing all features?'));
+
+    getChild.mockReturnValueOnce(noAttribute);
+    (entity as any).updateAttributeIfChanged(main, 'child_1', Thermostat.id, 'systemMode', 1);
+    expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining('not found'));
+
+    getChild.mockReturnValueOnce(noLookup);
+    (entity as any).updateAttributeIfChanged(main, 'child_1', Thermostat.id, 'systemMode', { a: 1 }, ['off', 'heat']);
+    expect(loggerDebugSpy).toHaveBeenCalledWith(expect.stringContaining('not found in lookup'));
+    expect(noLookup.setAttribute).not.toHaveBeenCalled();
+
+    entity.destroy();
+  });
+
+  test('valve state and binary attribute subscriptions handle unexpected input', () => {
+    const entity = new ZigbeeEntity(platform, { id: 9017, friendly_name: 'Valve edge cases', description: '', members: [], scenes: [] });
+    const valve = { deviceTypes: new Set([waterValve.code]) } as unknown as MatterbridgeEndpoint;
+    entity.bridgedDevice = valve;
+    expect((entity as any).updateValveState('', 'TOGGLE')).toBe(true);
+
+    // A switch state property mapped to a missing child endpoint is skipped
+    (entity as any).propertyMap.set('state_l1', { name: 'state', type: 'switch', endpoint: 'l1' });
+    entity.bridgedDevice = { getChildEndpointById: vi.fn() } as unknown as MatterbridgeEndpoint;
+    expect(() => (entity as any).subscribeBinaryAttributes()).not.toThrow();
+
+    // The targetState subscription ignores a missing bridged device and unchanged values
+    let callback: ((newValue: number | null, oldValue: number | null) => void) | undefined;
+    const valveChild = {
+      deviceTypes: new Set([waterValve.code]),
+      subscribeAttribute: vi.fn((_cluster: unknown, _attribute: string, cb: typeof callback) => {
+        callback = cb;
+      }),
+    };
+    entity.bridgedDevice = { getChildEndpointById: vi.fn(() => valveChild) } as unknown as MatterbridgeEndpoint;
+    (entity as any).subscribeBinaryAttributes();
+    expect(callback).toBeDefined();
+    callback?.(1, 1);
+    entity.bridgedDevice = undefined;
+    callback?.(1, 0);
+    expect((entity as any).publishCommand).not.toHaveBeenCalledWith('open', expect.anything(), expect.anything());
 
     entity.destroy();
   });
