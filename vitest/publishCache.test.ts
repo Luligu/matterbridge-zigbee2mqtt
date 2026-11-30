@@ -164,7 +164,7 @@ describe('PublishCache', () => {
     expect(publishCommand).toHaveBeenCalledExactlyOnceWith('moveToColorTemperature', entityName, { brightness: 50, color_temp: 275 });
   });
 
-  test.each(['moveToColor', 'moveToHueSaturation', 'moveToHue', 'moveToSaturation'])('should drop cached color temperature when the latest command is %s', (command) => {
+  test.each(['moveToColor', 'moveToHueAndSaturation', 'moveToHue', 'moveToSaturation'])('should drop cached color temperature when the latest command is %s', (command) => {
     const color = { h: 180, s: 50 };
     cache.publish('moveToColorTemperature', { color_temp: 275 });
     cache.publish(command, { color });

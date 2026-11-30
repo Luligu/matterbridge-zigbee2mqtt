@@ -197,3 +197,53 @@ Set the saturation to `90`. The plugin uses the current hue.
 ```shell
 "$CHIP_TOOL" colorcontrol move-to-saturation 90 10 0 0 "$NODE_ID" "$ENDPOINT" --storage-directory "$STORAGE"
 ```
+
+### Move Hue, Saturation, and Color Temperature
+
+Move mode `0` stops, `1` moves up, and `3` moves down. Rate is in units per second: hue and saturation use the Matter range `0` to `254`, and color temperature uses mireds. The two values after the color temperature rate are the minimum and maximum mireds, where `0` means the physical limit.
+
+```shell
+# Move the hue up at rate 20
+"$CHIP_TOOL" colorcontrol move-hue 1 20 0 0 "$NODE_ID" "$ENDPOINT" --storage-directory "$STORAGE"
+
+# Move the saturation down at rate 20
+"$CHIP_TOOL" colorcontrol move-saturation 3 20 0 0 "$NODE_ID" "$ENDPOINT" --storage-directory "$STORAGE"
+
+# Move the color temperature up at rate 30 between 200 and 400 mireds
+"$CHIP_TOOL" colorcontrol move-color-temperature 1 30 200 400 0 0 "$NODE_ID" "$ENDPOINT" --storage-directory "$STORAGE"
+```
+
+### Step Hue, Saturation, and Color Temperature
+
+Step mode `1` steps up and `3` steps down. Transition time is in tenths of a second. Zigbee2MQTT does not take the color temperature limits of a step.
+
+```shell
+# Step the hue up by 40 in one second
+"$CHIP_TOOL" colorcontrol step-hue 1 40 10 0 0 "$NODE_ID" "$ENDPOINT" --storage-directory "$STORAGE"
+
+# Step the saturation down by 40 in one second
+"$CHIP_TOOL" colorcontrol step-saturation 3 40 10 0 0 "$NODE_ID" "$ENDPOINT" --storage-directory "$STORAGE"
+
+# Step the color temperature up by 50 mireds in one second
+"$CHIP_TOOL" colorcontrol step-color-temperature 1 50 10 0 0 0 0 "$NODE_ID" "$ENDPOINT" --storage-directory "$STORAGE"
+```
+
+### Move and Step Color
+
+Zigbee2MQTT cannot move or step the XY color, so the plugin sends the final XY color instead. Step X and Step Y are signed changes in Matter XY units. A light without `color_temp` gets the final color temperature of a move or step the same way, converted to RGB.
+
+```shell
+# Step X up by 1000 and Y down by 1000 in one second
+"$CHIP_TOOL" colorcontrol step-color 1000 -1000 10 0 0 "$NODE_ID" "$ENDPOINT" --storage-directory "$STORAGE"
+
+# Move X and Y up at rate 100
+"$CHIP_TOOL" colorcontrol move-color 100 100 0 0 "$NODE_ID" "$ENDPOINT" --storage-directory "$STORAGE"
+```
+
+### Stop Move Step
+
+Stop the active movement. The plugin stops the color temperature movement in color temperature mode, and the hue and saturation movements otherwise.
+
+```shell
+"$CHIP_TOOL" colorcontrol stop-move-step 0 0 "$NODE_ID" "$ENDPOINT" --storage-directory "$STORAGE"
+```

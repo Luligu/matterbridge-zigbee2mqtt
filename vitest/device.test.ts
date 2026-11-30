@@ -1104,6 +1104,31 @@ describe('Test ZigbeeDevice', () => {
       expect(publishCommandSpy).toHaveBeenCalledWith('moveToColor', friendlyName, { color: { x: 0.4883, y: 0.4578 }, transition: 1 });
     }, waitOptions);
 
+    const colorOptions = { optionsMask: executeTrue, optionsOverride: executeTrue };
+    const colorLimits = { colorTemperatureMinimumMireds: 0, colorTemperatureMaximumMireds: 0 };
+    const relativeColorCommands = [
+      ['stepColor', { ...colorOptions, stepX: 1000, stepY: -1000, transitionTime: 10 }, { color: { x: 0.5035, y: 0.4425 }, transition: 1 }],
+      ['moveColor', { ...colorOptions, rateX: 100, rateY: 100 }, { color: { x: 0.5035, y: 0.4425 } }],
+      ['moveHue', { ...colorOptions, moveMode: ColorControl.MoveMode.Up, rate: 20 }, { hue_move: 20 }],
+      ['stopMoveStep', colorOptions, { hue_move: 'stop', saturation_move: 'stop' }],
+      ['stepHue', { ...colorOptions, stepMode: ColorControl.StepMode.Down, stepSize: 20, transitionTime: 15 }, { hue_step: -20, transition: 1.5 }],
+      ['moveSaturation', { ...colorOptions, moveMode: ColorControl.MoveMode.Stop, rate: 0 }, { saturation_move: 'stop' }],
+      ['stepSaturation', { ...colorOptions, stepMode: ColorControl.StepMode.Up, stepSize: 15, transitionTime: 10 }, { saturation_step: 15, transition: 1 }],
+      ['moveColorTemperature', { ...colorOptions, ...colorLimits, moveMode: ColorControl.MoveMode.Up, rate: 30 }, { color_temp_move: { rate: 30 } }],
+      ['stopMoveStep', colorOptions, { color_temp_move: 'stop' }],
+      [
+        'stepColorTemperature',
+        { ...colorOptions, ...colorLimits, stepMode: ColorControl.StepMode.Down, stepSize: 50, transitionTime: 10 },
+        { color_temp_step: -50, transition: 1 },
+      ],
+    ] as const;
+    for (const [command, request, payload] of relativeColorCommands) {
+      publishCommandSpy.mockClear();
+      await invokeBehaviorCommand(device, ColorControl, `ColorControl.${command}`, request);
+      await vi.waitFor(() => expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith(command, friendlyName, payload), waitOptions);
+    }
+    await vi.waitFor(() => expect(entity.publishCache.cachePublishTimeout).toBeUndefined(), waitOptions);
+
     // Turn the light off and test that moveToLevel and moveToColorTemperature commands remember their state
     vi.clearAllMocks();
     await invokeBehaviorCommand(device, 'OnOff', 'off');

@@ -38,9 +38,12 @@ import {
 import { CYAN, db, dn, gn, LogLevel, rs } from 'matterbridge/logger';
 import { ColorControl, Identify, OnOff, Thermostat, WindowCovering } from 'matterbridge/matter/clusters';
 
-import { identifyCommand, subscribeColorControlCommands, subscribeLevelControlCommands, subscribeOnOffCommands } from './commands.js';
+import { subscribeColorControlCommands } from './colorControlCommands.js';
 import { binaryDeviceType, createBinaryValve, ZigbeeEntity } from './entity.js';
+import { identifyCommand } from './identifyCommands.js';
+import { subscribeLevelControlCommands } from './levelControlCommands.js';
 import type { ZigbeePlatform } from './module.js';
+import { subscribeOnOffCommands } from './onOffCommands.js';
 import type { BridgeGroup } from './zigbee2mqttTypes.js';
 
 /**

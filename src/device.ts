@@ -61,10 +61,13 @@ import {
 import { ClusterId, type Semtag } from 'matterbridge/matter/types';
 import { isValidNumber } from 'matterbridge/utils';
 
-import { identifyCommand, subscribeColorControlCommands, subscribeLevelControlCommands, subscribeOnOffCommands } from './commands.js';
+import { subscribeColorControlCommands } from './colorControlCommands.js';
 import { type BehaviorOptions, binaryDeviceType, createBinaryValve, ZigbeeEntity } from './entity.js';
+import { identifyCommand } from './identifyCommands.js';
+import { subscribeLevelControlCommands } from './levelControlCommands.js';
 import { z2ms } from './mapping.js';
 import type { ZigbeePlatform } from './module.js';
+import { subscribeOnOffCommands } from './onOffCommands.js';
 import type { BridgeDevice } from './zigbee2mqttTypes.js';
 
 /**

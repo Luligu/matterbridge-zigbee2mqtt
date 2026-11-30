@@ -118,7 +118,7 @@ export class PublishCache {
     // Drop the cached value for the other color mode so it cannot override the latest color command.
     if (command === 'moveToColorTemperature') {
       delete this.cachePayload['color'];
-    } else if (command === 'moveToColor' || command === 'moveToHueSaturation' || command === 'moveToHue' || command === 'moveToSaturation') {
+    } else if (command === 'moveToColor' || command === 'moveToHueAndSaturation' || command === 'moveToHue' || command === 'moveToSaturation') {
       delete this.cachePayload['color_temp'];
     }
     // Merge the new payload into the cache payload

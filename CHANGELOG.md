@@ -36,8 +36,10 @@ If you like this project and find it useful, please consider giving it a star on
 ### Added
 
 - [zigbeeEntity]: Forward Matter Move, Step, and Stop commands, including their WithOnOff variants, to Zigbee2MQTT for devices and groups.
+- [zigbeeEntity]: Forward Matter Color Control MoveHue, StepHue, MoveSaturation, StepSaturation, MoveColorTemperature, StepColorTemperature, and StopMoveStep commands to Zigbee2MQTT for devices and groups.
+- [zigbeeEntity]: Send the final XY color for Matter MoveColor and StepColor, and the final color temperature as RGB for MoveColorTemperature and StepColorTemperature when the light has no `color_temp`.
 - [zigbeeEntity]: Record handled Matter Identify, On/Off, Level Control, and Color Control commands in `matter-commands.txt` when plugin debug logging is enabled.
-- [docs]: Add CHIP Tool examples for testing Matter On/Off and Level Control commands.
+- [docs]: Add CHIP Tool examples for testing Matter On/Off, Level Control, and Color Control commands.
 
 ### Changed
 
@@ -46,6 +48,7 @@ If you like this project and find it useful, please consider giving it a star on
 - [zigbeeEntity]: Extract command batching and feedback suppression into `PublishCache`.
 - [test]: Cover Matter command forwarding, child endpoint routing, and publish cache behavior.
 - [zigbeeEntity]: Split device, group, and mapping implementations into dedicated modules (`src/device.ts`, `src/group.ts`, `src/mapping.ts`).
+- [zigbeeEntity]: Split the Matter command listeners by cluster (`src/identifyCommands.ts`, `src/onOffCommands.ts`, `src/levelControlCommands.ts`, `src/colorControlCommands.ts`), each with its own test file, and keep the shared helpers in `src/commands.ts`.
 - [scripts]: Update `scripts/badges.mjs` to v.1.0.1: write the badge to `npm-<package name>.json` in the gist, so the script works unchanged in every repository (here `npm-matterbridge-zigbee2mqtt.json`), and document in its header the steps to switch on the badge in a repository.
 - [workflows]: Skip `.github/workflows/badges.yml` instead of failing when the `GIST_ID` variable or the `GIST_TOKEN` secret is not set.
 - [package]: Upgrade package.
