@@ -19,6 +19,7 @@ import {
   dimmableLight,
   doorLock,
   extendedColorLight,
+  invokeBehaviorCommand,
   onOffLight,
   type PlatformMatterbridge,
   powerSource,
@@ -44,7 +45,8 @@ import {
 } from 'matterbridge/test-utils/vitest';
 import { getMacAddress, wait } from 'matterbridge/utils';
 
-import { ZigbeeDevice, ZigbeeGroup } from '../src/entity.js';
+import { ZigbeeDevice } from '../src/device.js';
+import { ZigbeeGroup } from '../src/group.js';
 import initializePlugin, { ZigbeePlatform, type ZigbeePlatformConfig } from '../src/module.js';
 import { Zigbee2MQTT } from '../src/zigbee2mqtt.js';
 import type { BridgeDevice, BridgeGroup, BridgeInfo } from '../src/zigbee2mqttTypes.js';
@@ -693,11 +695,14 @@ describe('TestPlatform', () => {
     expect(device).toBeDefined();
     if (!device) return;
     await device.construction.ready;
-    await device.executeCommandHandler('identify', { identifyTime: 10 }, 'identify', {} as any, device);
+    await device.invokeBehaviorCommand('Identify', 'identify', { identifyTime: 10 });
     await device.executeCommandHandler('lockDoor', {}, 'doorLock', {} as any, device);
     await device.executeCommandHandler('unlockDoor', {}, 'doorLock', {} as any, device);
 
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command identify called for ${idn}${friendlyName}${rs}${db}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(
+      LogLevel.DEBUG,
+      `Command ${hk}identify${db}.${hk}identify${db} (10s) executed for device ${idn}${friendlyName}${rs}${db} endpoint ${entity.eidn}${device.maybeId}${db}:${entity.eidn}${device.maybeNumber}${db}`,
+    );
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command permit_join false called for ${idn}${friendlyName}${rs}${db}`));
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command permit_join true called for ${idn}${friendlyName}${rs}${db}`));
   });
@@ -728,58 +733,41 @@ describe('TestPlatform', () => {
     expect(device).toBeDefined();
     if (!device) return;
     await device.construction.ready;
-    await device.executeCommandHandler('identify', { identifyTime: 10 }, 'identify', {} as any, device);
-    await device.setAttribute('onOff', 'onOff', false);
-    await device.executeCommandHandler('on', {}, 'onOff', {} as any, device);
-    await device.setAttribute('onOff', 'onOff', true);
-    await device.executeCommandHandler('off', {}, 'onOff', {} as any, device);
-    await device.executeCommandHandler('on', {}, 'onOff', {} as any, device);
-    await device.executeCommandHandler('toggle', {}, 'onOff', {} as any, device);
-    await device.executeCommandHandler('on', {}, 'onOff', {} as any, device);
-    await device.setAttribute('onOff', 'onOff', true);
-    await device.executeCommandHandler('moveToLevel', { level: 100, transitionTime: 0, optionsMask: {}, optionsOverride: {} }, 'levelControl', {} as any, device);
-    await device.executeCommandHandler('moveToLevelWithOnOff', { level: 50, transitionTime: 0, optionsMask: {}, optionsOverride: {} }, 'levelControl', {} as any, device);
-    await device.executeCommandHandler(
-      'moveToColorTemperature',
-      { colorTemperatureMireds: 400, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
-      'colorControl',
-      {} as any,
-      device,
-    );
-    await device.executeCommandHandler(
-      'moveToColor',
-      { colorX: 0.2927, colorY: 0.6349, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
-      'colorControl',
-      {} as any,
-      device,
-    );
-    await device.executeCommandHandler(
-      'moveToHue',
-      { hue: 200, direction: ColorControl.Direction.Shortest, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
-      'colorControl',
-      {} as any,
-      device,
-    );
-    await device.executeCommandHandler('moveToSaturation', { saturation: 90, transitionTime: 0, optionsMask: {}, optionsOverride: {} }, 'colorControl', {} as any, device);
-    await device.executeCommandHandler(
-      'moveToHueAndSaturation',
-      { hue: 200, saturation: 90, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
-      'colorControl',
-      {} as any,
-      device,
-    );
+    await invokeBehaviorCommand(device, 'Identify', 'identify', { identifyTime: 10 });
+    await invokeBehaviorCommand(device, 'OnOff', 'on');
+    await invokeBehaviorCommand(device, 'OnOff', 'off');
+    await invokeBehaviorCommand(device, 'OnOff', 'on');
+    await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevel', { level: 100, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevelWithOnOff', { level: 50, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToColorTemperature', { colorTemperatureMireds: 400, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToColor', { colorX: 19182, colorY: 41609, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToHue', {
+      hue: 200,
+      direction: ColorControl.Direction.Shortest,
+      transitionTime: 0,
+      optionsMask: {},
+      optionsOverride: {},
+    });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToSaturation', { saturation: 90, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToHueAndSaturation', { hue: 210, saturation: 90, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
 
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command identify called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command on called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command off called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command toggle called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToLevel called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToLevelWithOnOff called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToColorTemperature called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToColor called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToHue called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToSaturation called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToHueAndSaturation called for ${idn}${friendlyName}${rs}${db}`));
+    const commandTarget = `device ${idn}${friendlyName}${rs}${db} endpoint ${entity.eidn}${device.maybeId}${db}:${entity.eidn}${device.maybeNumber}${db}`;
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}identify${db}.${hk}identify${db} (10s) executed for ${commandTarget}`);
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}onOff${db}.${hk}on${db} executed for ${commandTarget}`);
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}onOff${db}.${hk}off${db} executed for ${commandTarget}`);
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}levelControl${db}.${hk}moveToLevel${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}levelControl${db}.${hk}moveToLevelWithOnOff${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(
+      LogLevel.DEBUG,
+      expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToColorTemperature${db} called for ${commandTarget}`),
+    );
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToColor${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToHue${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToSaturation${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(
+      LogLevel.DEBUG,
+      expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToHueAndSaturation${db} called for ${commandTarget}`),
+    );
   });
 
   it('should expose Window shutter as coverDevice', async () => {
@@ -805,13 +793,16 @@ describe('TestPlatform', () => {
     expect(device).toBeDefined();
     if (!device) return;
     await device.construction.ready;
-    await device.executeCommandHandler('identify', { identifyTime: 10 }, 'identify', {} as any, device);
+    await invokeBehaviorCommand(device, 'Identify', 'identify', { identifyTime: 10 });
     await device.executeCommandHandler('upOrOpen', {}, 'windowCovering', {} as any, device);
     await device.executeCommandHandler('downOrClose', {}, 'windowCovering', {} as any, device);
     await device.executeCommandHandler('stopMotion', {}, 'windowCovering', {} as any, device);
     await device.executeCommandHandler('goToLiftPercentage', { liftPercent100thsValue: 5000 }, 'windowCovering', {} as any, device);
 
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command identify called for ${idn}${friendlyName}${rs}${db}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(
+      LogLevel.DEBUG,
+      `Command ${hk}identify${db}.${hk}identify${db} (10s) executed for device ${idn}${friendlyName}${rs}${db} endpoint ${entity.eidn}${device.maybeId}${db}:${entity.eidn}${device.maybeNumber}${db}`,
+    );
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command upOrOpen called for ${idn}${friendlyName}${rs}${db}`));
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command downOrClose called for ${idn}${friendlyName}${rs}${db}`));
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command stopMotion called for ${idn}${friendlyName}${rs}${db}`));
@@ -841,10 +832,13 @@ describe('TestPlatform', () => {
     expect(device).toBeDefined();
     if (!device) return;
     await device.construction.ready;
-    await device.executeCommandHandler('identify', { identifyTime: 10 }, 'identify', {} as any, device);
+    await invokeBehaviorCommand(device, 'Identify', 'identify', { identifyTime: 10 });
     await device.executeCommandHandler('setpointRaiseLower', { mode: Thermostat.SetpointRaiseLowerMode.Both, amount: 10 }, 'thermostat', {} as any, device);
 
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command identify called for ${idn}${friendlyName}${rs}${db}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(
+      LogLevel.DEBUG,
+      `Command ${hk}identify${db}.${hk}identify${db} (10s) executed for device ${idn}${friendlyName}${rs}${db} endpoint ${entity.eidn}${device.maybeId}${db}:${entity.eidn}${device.maybeNumber}${db}`,
+    );
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command setpointRaiseLower called for ${idn}${friendlyName}${rs}${db}`), expect.anything());
   });
 
@@ -891,57 +885,41 @@ describe('TestPlatform', () => {
     expect(device).toBeDefined();
     if (!device) return;
     await device.construction.ready;
-    await device.executeCommandHandler('identify', { identifyTime: 10 }, 'identify', {} as any, device);
-    await device.setAttribute('onOff', 'onOff', false);
-    await device.executeCommandHandler('on', {}, 'onOff', {} as any, device);
-    await device.setAttribute('onOff', 'onOff', true);
-    await device.executeCommandHandler('off', {}, 'onOff', {} as any, device);
-    await device.executeCommandHandler('on', {}, 'onOff', {} as any, device);
-    await device.executeCommandHandler('off', {}, 'onOff', {} as any, device);
-    await device.executeCommandHandler('toggle', {}, 'onOff', {} as any, device);
-    await device.executeCommandHandler('moveToLevel', { level: 100, transitionTime: 0, optionsMask: {}, optionsOverride: {} }, 'levelControl', {} as any, device);
-    await device.executeCommandHandler('moveToLevelWithOnOff', { level: 0, transitionTime: 0, optionsMask: {}, optionsOverride: {} }, 'levelControl', {} as any, device);
-    await device.executeCommandHandler(
-      'moveToColorTemperature',
-      { colorTemperatureMireds: 400, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
-      'colorControl',
-      {} as any,
-      device,
-    );
-    await device.executeCommandHandler(
-      'moveToColor',
-      { colorX: 0.2927, colorY: 0.6349, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
-      'colorControl',
-      {} as any,
-      device,
-    );
-    await device.executeCommandHandler(
-      'moveToHue',
-      { hue: 200, direction: ColorControl.Direction.Shortest, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
-      'colorControl',
-      {} as any,
-      device,
-    );
-    await device.executeCommandHandler('moveToSaturation', { saturation: 90, transitionTime: 0, optionsMask: {}, optionsOverride: {} }, 'colorControl', {} as any, device);
-    await device.executeCommandHandler(
-      'moveToHueAndSaturation',
-      { hue: 200, saturation: 90, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
-      'colorControl',
-      {} as any,
-      device,
-    );
+    await invokeBehaviorCommand(device, 'Identify', 'identify', { identifyTime: 10 });
+    await invokeBehaviorCommand(device, 'OnOff', 'on');
+    await invokeBehaviorCommand(device, 'OnOff', 'off');
+    await invokeBehaviorCommand(device, 'OnOff', 'on');
+    await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevel', { level: 100, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevelWithOnOff', { level: 50, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToColorTemperature', { colorTemperatureMireds: 400, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToColor', { colorX: 19182, colorY: 41609, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToHue', {
+      hue: 200,
+      direction: ColorControl.Direction.Shortest,
+      transitionTime: 0,
+      optionsMask: {},
+      optionsOverride: {},
+    });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToSaturation', { saturation: 90, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToHueAndSaturation', { hue: 210, saturation: 90, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
 
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command identify called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command on called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command off called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command toggle called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToLevel called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToLevelWithOnOff called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToColorTemperature called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToColor called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToHue called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToSaturation called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToHueAndSaturation called for ${ign}${friendlyName}${rs}${db}`));
+    const commandTarget = `group ${ign}${friendlyName}${rs}${db} endpoint ${entity.eidn}${device.maybeId}${db}:${entity.eidn}${device.maybeNumber}${db}`;
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}identify${db}.${hk}identify${db} (10s) executed for ${commandTarget}`);
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}onOff${db}.${hk}on${db} executed for ${commandTarget}`);
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}onOff${db}.${hk}off${db} executed for ${commandTarget}`);
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}levelControl${db}.${hk}moveToLevel${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}levelControl${db}.${hk}moveToLevelWithOnOff${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(
+      LogLevel.DEBUG,
+      expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToColorTemperature${db} called for ${commandTarget}`),
+    );
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToColor${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToHue${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToSaturation${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(
+      LogLevel.DEBUG,
+      expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToHueAndSaturation${db} called for ${commandTarget}`),
+    );
   });
 
   it('should call updateAvailability', async () => {

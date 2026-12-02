@@ -28,7 +28,9 @@ import { type AnsiLogger, CYAN, db, debugStringify, dn, er, gn, type LogLevel, n
 import { BridgedDeviceBasicInformation, DoorLock } from 'matterbridge/matter/clusters';
 import { fireAndForget, getErrorMessage, isValidNumber, isValidString, waiter } from 'matterbridge/utils';
 
-import { ZigbeeDevice, type ZigbeeEntity, ZigbeeGroup } from './entity.js';
+import { ZigbeeDevice } from './device.js';
+import type { ZigbeeEntity } from './entity.js';
+import { ZigbeeGroup } from './group.js';
 import type { Payload } from './payloadTypes.js';
 import { Zigbee2MQTT } from './zigbee2mqtt.js';
 import type { BridgeDevice, BridgeGroup, BridgeInfo } from './zigbee2mqttTypes.js';
