@@ -40,6 +40,7 @@ If you like this project and find it useful, please consider giving it a star on
 - [zigbeeEntity]: Send the final XY color for Matter MoveColor and StepColor, and the final color temperature as RGB for MoveColorTemperature and StepColorTemperature when the light has no `color_temp`.
 - [zigbeeEntity]: Record handled Matter Identify, On/Off, Level Control, and Color Control commands in `matter-commands.txt` when plugin debug logging is enabled.
 - [docs]: Add CHIP Tool examples for testing Matter On/Off, Level Control, and Color Control commands.
+- [platform]: Add filterByFeature to expose only the devices with one of the listed z2m features, and the groups with such a member.
 
 ### Changed
 
