@@ -53,6 +53,9 @@ If you like this project and find it useful, please consider giving it a star on
 - [workflows]: Skip `.github/workflows/badges.yml` instead of failing when the `GIST_ID` variable or the `GIST_TOKEN` secret is not set.
 - [package]: Upgrade package.
 - [agents]: Update `AGENTS.md` to v.1.0.13.
+- [package]: Bump `mqtt` to v.5.17.0.
+- [package]: Bump `oxfmt` to v.0.81.0.
+- [package]: Bump `oxlint` to v.1.96.0.
 
 ### Fixed
 
