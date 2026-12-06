@@ -1111,7 +1111,8 @@ describe('Test ZigbeeDevice', () => {
     const colorLimits = { colorTemperatureMinimumMireds: 0, colorTemperatureMaximumMireds: 0 };
     const relativeColorCommands = [
       ['stepColor', { ...colorOptions, stepX: 1000, stepY: -1000, transitionTime: 10 }, { color: { x: 0.5035, y: 0.4425 }, transition: 1 }],
-      ['moveColor', { ...colorOptions, rateX: 100, rateY: 100 }, { color: { x: 0.5035, y: 0.4425 } }],
+      // Matterbridge moves each axis with a nonzero rate straight to its limit: 65279 / 65536 = 0.9961.
+      ['moveColor', { ...colorOptions, rateX: 100, rateY: 100 }, { color: { x: 0.9961, y: 0.9961 } }],
       ['moveHue', { ...colorOptions, moveMode: ColorControl.MoveMode.Up, rate: 20 }, { hue_move: 20 }],
       ['stopMoveStep', colorOptions, { hue_move: 'stop', saturation_move: 'stop' }],
       ['stepHue', { ...colorOptions, stepMode: ColorControl.StepMode.Down, stepSize: 20, transitionTime: 15 }, { hue_step: -20, transition: 1.5 }],

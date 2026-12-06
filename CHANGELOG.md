@@ -51,6 +51,7 @@ If you like this project and find it useful, please consider giving it a star on
 - [zigbeeEntity]: Split the Matter command listeners by cluster (`src/identifyCommands.ts`, `src/onOffCommands.ts`, `src/levelControlCommands.ts`, `src/colorControlCommands.ts`), each with its own test file, and keep the shared helpers in `src/commands.ts`.
 - [scripts]: Update `scripts/badges.mjs` to v.1.0.1: write the badge to `npm-<package name>.json` in the gist, so the script works unchanged in every repository (here `npm-matterbridge-zigbee2mqtt.json`), and document in its header the steps to switch on the badge in a repository.
 - [workflows]: Skip `.github/workflows/badges.yml` instead of failing when the `GIST_ID` variable or the `GIST_TOKEN` secret is not set.
+- [package]: Set `automator.workflow` to `dev`, so the build, codecov and publish workflows clone the matterbridge `dev` branch.
 - [package]: Upgrade package.
 - [agents]: Update `AGENTS.md` to v.1.0.13.
 - [package]: Bump `mqtt` to v.5.17.0.
@@ -62,6 +63,7 @@ If you like this project and find it useful, please consider giving it a star on
 - [zigbeeGroup]: Remove duplicate plugin debug logs for Matter Identify commands.
 - [zigbeeEntity]: Clamp Matter MoveToLevel and MoveToLevelWithOnOff requests to the endpoint's level bounds before forwarding them.
 - [zigbeeEntity]: Send the XY color converted by Matterbridge for Matter MoveColor and StepColor when the light was in hue and saturation or color temperature mode.
+- [zigbeeEntity]: Send for Matter MoveColor the XY end point set by Matterbridge: each axis with a nonzero rate at its limit (0.9961 or 0), the other one unchanged.
 - [light]: Ignore brightness and color reports for two seconds after publishing an OFF state so fade-out values do not overwrite stored Matter attributes.
 
 <a href="https://www.buymeacoffee.com/luligugithub"><img src="https://matterbridge.io/assets/bmc-button.svg" alt="Buy me a coffee" width="80"></a>
