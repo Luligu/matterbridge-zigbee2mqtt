@@ -392,7 +392,7 @@ function publishFinalColor(entity: ZigbeeEntity, data: SubscribeCommandData<unkn
  *
  * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
  * @param {SubscribeCommandData<ColorControl.MoveColorRequest>} data - The executed MoveColor command, with rates in XY units per second.
- * @returns {void} Queues the XY coordinates of the cluster, which Matterbridge leaves unchanged for a continuous XY move, when the light is on.
+ * @returns {void} Queues the XY end point of the move, set by Matterbridge in the cluster, when the light is on.
  */
 export function moveColorCommand(entity: ZigbeeEntity, data: SubscribeCommandData<ColorControl.MoveColorRequest>): void {
   saveCommand(entity.platform, data);
@@ -402,8 +402,8 @@ export function moveColorCommand(entity: ZigbeeEntity, data: SubscribeCommandDat
     return;
   }
   entity.log.debug(`Command ${command(data)} called for ${target(entity, data.endpoint)} rate: X: ${data.request.rateX} Y: ${data.request.rateY} steps/s`);
-  // Matterbridge does not animate the move and a continuous XY move has no destination, so the cluster keeps the current XY coordinates,
-  // converted from hue and saturation or color temperature when the command switches the color mode to XY.
+  // Matterbridge does not animate the move: it sets each axis with a nonzero rate straight to its limit, 65279 (positive rate) or 0 (negative rate),
+  // and keeps an axis with a zero rate, converted from hue and saturation or color temperature when the command switches the color mode to XY.
   const { currentX, currentY } = transactionColor(data);
   publishFinalColor(entity, data, currentX, currentY);
 }
