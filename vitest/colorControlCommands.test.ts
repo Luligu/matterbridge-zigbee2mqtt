@@ -53,9 +53,16 @@ describe('Color Control absolute command listeners', () => {
   test.each([
     ['the color temperature changes', { onOff: true, colorMode: CT, colorTemperatureMireds: 250 }, colorTemp, { color_temp: 300 }],
     ['the color mode is not color temperature', { onOff: true, colorMode: HS, colorTemperatureMireds: 300 }, colorTemp, { color_temp: 300 }],
-    ['the endpoint is a child', { onOff: true, colorMode: CT, colorTemperatureMireds: 250 }, { ...colorTemp, child: true }, { color_temp_left: 300 }],
+    ['the endpoint is a child', { onOff: true, colorMode: CT, colorTemperatureMireds: 250 }, { properties: ['color_temp_left'], child: true }, { color_temp_left: 300 }],
+    [
+      'the entity has only root color_temp but child has none',
+      { onOff: true, colorMode: CT, colorTemperatureMireds: 300 },
+      { ...colorTemp, child: true },
+      { color_left: rgb(300) },
+    ],
     ['the entity has no color_temp property', { onOff: true, colorMode: CT, colorTemperatureMireds: 300 }, {}, { color: rgb(300) }],
     ['the color temperature is unchanged', { onOff: true, colorMode: CT, colorTemperatureMireds: 300 }, colorTemp, undefined],
+    ['the child color temperature is unchanged', { onOff: true, colorMode: CT, colorTemperatureMireds: 300 }, { properties: ['color_temp_left'], child: true }, undefined],
     ['the light is off', { onOff: false, colorMode: CT, colorTemperatureMireds: 250 }, colorTemp, undefined],
   ] as const)('should queue the color temperature for moveToColorTemperature when %s', (_description, attributes, options, expectedPayload) => {
     const request = { colorTemperatureMireds: 300, transitionTime: 10 };
@@ -151,7 +158,13 @@ describe('Color Control relative command listeners', () => {
       { color_temp_move: { rate: -30, minimum: 200, maximum: 400 } },
     ],
     ['moveColorTemperature', moveColorTemperatureCommand, { moveMode: Stop, rate: 0, ...noLimits }, colorTemp, { color_temp_move: 'stop' }],
-    ['moveColorTemperature', moveColorTemperatureCommand, { moveMode: Up, rate: 30, ...noLimits }, { ...colorTemp, child: true }, { color_temp_move_left: { rate: 30 } }],
+    [
+      'moveColorTemperature',
+      moveColorTemperatureCommand,
+      { moveMode: Up, rate: 30, ...noLimits },
+      { properties: ['color_temp_left'], child: true },
+      { color_temp_move_left: { rate: 30 } },
+    ],
   ] as const)('should publish a signed rate or stop for %s with %j and %j', (command, listener, request, options, expectedPayload) => {
     const { calls } = runCommand(listener, 'colorControl', command, request, options);
 
@@ -183,7 +196,7 @@ describe('Color Control relative command listeners', () => {
       'stepColorTemperature',
       stepColorTemperatureCommand,
       { stepMode: StepUp, stepSize: 50, transitionTime: 10, ...noLimits },
-      { ...colorTemp, child: true },
+      { properties: ['color_temp_left'], child: true },
       { color_temp_step_left: 50 },
     ],
   ] as const)('should publish a signed step size for %s with %j and %j', (command, listener, request, options, expectedPayload) => {
@@ -271,7 +284,9 @@ describe('Color Control relative command listeners', () => {
 
   test.each([
     ['color temperature mode', { ...colorTemp, attributes: { colorMode: CT } }, { color_temp_move: 'stop' }],
+    ['color temperature mode on a child', { properties: ['color_temp_left'], attributes: { colorMode: CT }, child: true }, { color_temp_move_left: 'stop' }],
     ['color temperature mode without color_temp', { attributes: { colorMode: CT } }, undefined],
+    ['color temperature mode on a child without color_temp_left', { ...colorTemp, attributes: { colorMode: CT }, child: true }, undefined],
     ['hue and saturation mode', { attributeServers: ['currentHue'], attributes: { colorMode: HS } }, { hue_move: 'stop', saturation_move: 'stop' }],
     ['XY mode on a child', { attributeServers: ['currentHue'], attributes: { colorMode: XY }, child: true }, { hue_move_left: 'stop', saturation_move_left: 'stop' }],
     ['XY mode without hue', { attributes: { colorMode: XY } }, undefined],
@@ -279,6 +294,70 @@ describe('Color Control relative command listeners', () => {
     const { calls } = runCommand(stopMoveStepCommand, 'colorControl', 'stopMoveStep', { optionsMask: {}, optionsOverride: {} }, options);
 
     expect(calls).toEqual(expectedPayload ? [['flushAndSend'], ['publish', 'stopMoveStep', expectedPayload]] : []);
+  });
+  test('should clear only the targeted child color or color_temp cache entry while preserving root and sibling entries', () => {
+    const initial = { color: { h: 1, s: 2 }, color_left: { h: 3, s: 4 }, color_right: { h: 5, s: 6 }, color_temp: 200, color_temp_left: 250, color_temp_right: 300 };
+
+    const ctResult = runCommand(
+      moveToColorTemperatureCommand,
+      'colorControl',
+      'moveToColorTemperature',
+      { colorTemperatureMireds: 300, transitionTime: 0 },
+      {
+        child: true,
+        properties: ['color_temp_left'],
+        attributes: { onOff: true, colorMode: CT, colorTemperatureMireds: 250 },
+        initialCachePayload: initial,
+      },
+    );
+    expect(ctResult.cachePayload).toEqual({
+      color: { h: 1, s: 2 },
+      color_right: { h: 5, s: 6 },
+      color_temp: 200,
+      color_temp_left: 250,
+      color_temp_right: 300,
+    });
+
+    const colorResult = runCommand(
+      moveToColorCommand,
+      'colorControl',
+      'moveToColor',
+      { colorX: 32000, colorY: 30000, transitionTime: 0 },
+      {
+        child: true,
+        attributes: { onOff: true, colorMode: HS, currentX: 100, currentY: 100 },
+        initialCachePayload: initial,
+      },
+    );
+    expect(colorResult.cachePayload).toEqual({
+      color: { h: 1, s: 2 },
+      color_left: { h: 3, s: 4 },
+      color_right: { h: 5, s: 6 },
+      color_temp: 200,
+      color_temp_right: 300,
+    });
+
+    const fallbackResult = runCommand(
+      moveColorTemperatureCommand,
+      'colorControl',
+      'moveColorTemperature',
+      { moveMode: Up, rate: 30, ...noLimits },
+      { child: true, attributes: { onOff: true, colorTemperatureMireds: 250, ...physical }, initialCachePayload: initial },
+    );
+    expect(fallbackResult.cachePayload.color_left).toBeUndefined();
+    expect(fallbackResult.cachePayload.color).toEqual({ h: 1, s: 2 });
+    expect(fallbackResult.cachePayload.color_right).toEqual({ h: 5, s: 6 });
+
+    const stepColorResult = runCommand(
+      stepColorCommand,
+      'colorControl',
+      'stepColor',
+      { stepX: 1000, stepY: -1000, transitionTime: 10 },
+      { child: true, pending: { currentX: 33000, currentY: 29000 }, initialCachePayload: initial },
+    );
+    expect(stepColorResult.cachePayload.color_temp_left).toBeUndefined();
+    expect(stepColorResult.cachePayload.color_temp).toBe(200);
+    expect(stepColorResult.cachePayload.color_temp_right).toBe(300);
   });
 });
 

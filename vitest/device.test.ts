@@ -2139,6 +2139,97 @@ describe('Test ZigbeeDevice', () => {
       entity?.destroy();
     }
   });
+
+  test('routes child endpoint color temperature and color reports and commands on a dual light device (Aqara T1M)', async () => {
+    const z2mDevice = makeDevice('Aqara T1M', '0x00000000000000c2', [
+      {
+        type: 'light',
+        endpoint: 'white',
+        features: [
+          { ...generic('state', 'binary'), property: 'state_white' },
+          { ...generic('brightness'), property: 'brightness_white' },
+          { ...generic('color_temp', 'numeric'), property: 'color_temp_white', value_min: 153, value_max: 370 },
+        ],
+      },
+      {
+        type: 'light',
+        endpoint: 'rgb',
+        features: [
+          { ...generic('state', 'binary'), property: 'state_rgb' },
+          { ...generic('brightness'), property: 'brightness_rgb' },
+          { ...generic('color_temp', 'numeric'), property: 'color_temp_rgb', value_min: 153, value_max: 500 },
+          { ...generic('color_xy', 'composite'), property: 'color_rgb' },
+        ],
+      },
+    ]);
+    let entity: ZigbeeDevice | undefined;
+    try {
+      entity = await ZigbeeDevice.create(platform, z2mDevice);
+      const device = entity.bridgedDevice;
+      if (!device) throw new Error('MatterbridgeEndpoint is undefined');
+      const white = device.getChildEndpointById('white');
+      const rgb = device.getChildEndpointById('rgb');
+      if (!white || !rgb) throw new Error('Child endpoints are undefined');
+      expect(await addDevice(aggregator, device)).toBe(true);
+
+      // Incoming white color_temp report updates only the white child endpoint
+      platform.z2m.emit('MESSAGE-Aqara T1M', { state_white: 'ON', color_mode_white: 'color_temp', color_temp_white: 310 });
+      await vi.waitFor(() => {
+        expect(white.getAttribute(ColorControl.id, 'colorMode')).toBe(ColorControl.ColorMode.ColorTemperatureMireds);
+        expect(white.getAttribute(ColorControl.id, 'colorTemperatureMireds')).toBe(310);
+      }, waitOptions);
+
+      // Incoming rgb color report updates only the rgb child endpoint
+      platform.z2m.emit('MESSAGE-Aqara T1M', { state_rgb: 'ON', color_mode_rgb: 'xy', color_rgb: { x: 0.5, y: 0.4 } });
+      await vi.waitFor(() => {
+        expect(rgb.getAttribute(ColorControl.id, 'colorMode')).toBe(ColorControl.ColorMode.CurrentHueAndCurrentSaturation);
+      }, waitOptions);
+      expect(white.getAttribute(ColorControl.id, 'colorTemperatureMireds')).toBe(310);
+
+      // Outgoing moveToColorTemperature on white publishes color_temp_white and clears only color_white
+      entity.publishCache.cachePayload.color_white = { r: 255, g: 200, b: 150 };
+      entity.publishCache.cachePayload.color_rgb = { x: 0.5, y: 0.4 };
+      publishCommandSpy.mockClear();
+      await invokeBehaviorCommand(white, 'ColorControl', 'moveToColorTemperature', { colorTemperatureMireds: 300, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+      expect(entity.publishCache.cachePayload.color_white).toBeUndefined();
+      expect(entity.publishCache.cachePayload.color_rgb).toEqual({ x: 0.5, y: 0.4 });
+      await vi.waitFor(
+        () =>
+          expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith('moveToColorTemperature', z2mDevice.friendly_name, { color_temp_white: 300, color_rgb: { x: 0.5, y: 0.4 } }),
+        waitOptions,
+      );
+
+      // Outgoing moveColorTemperature, stepColorTemperature, and stopMoveStep on white publish color_temp_*_white
+      publishCommandSpy.mockClear();
+      await invokeBehaviorCommand(white, 'ColorControl', 'moveColorTemperature' as never, {
+        moveMode: ColorControl.MoveMode.Up,
+        rate: 30,
+        colorTemperatureMinimumMireds: 0,
+        colorTemperatureMaximumMireds: 0,
+        optionsMask: {},
+        optionsOverride: {},
+      });
+      await vi.waitFor(() => expect(publishCommandSpy).toHaveBeenCalledWith('moveColorTemperature', z2mDevice.friendly_name, { color_temp_move_white: { rate: 30 } }), waitOptions);
+
+      publishCommandSpy.mockClear();
+      await invokeBehaviorCommand(white, 'ColorControl', 'stepColorTemperature' as never, {
+        stepMode: ColorControl.StepMode.Up,
+        stepSize: 20,
+        transitionTime: 0,
+        colorTemperatureMinimumMireds: 0,
+        colorTemperatureMaximumMireds: 0,
+        optionsMask: {},
+        optionsOverride: {},
+      });
+      await vi.waitFor(() => expect(publishCommandSpy).toHaveBeenCalledWith('stepColorTemperature', z2mDevice.friendly_name, { color_temp_step_white: 20 }), waitOptions);
+
+      publishCommandSpy.mockClear();
+      await invokeBehaviorCommand(white, 'ColorControl', 'stopMoveStep' as never, { optionsMask: {}, optionsOverride: {} });
+      await vi.waitFor(() => expect(publishCommandSpy).toHaveBeenCalledWith('stopMoveStep', z2mDevice.friendly_name, { color_temp_move_white: 'stop' }), waitOptions);
+    } finally {
+      entity?.destroy();
+    }
+  });
 });
 
 const climateSensor: BridgeDevice = {

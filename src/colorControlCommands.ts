@@ -39,10 +39,13 @@ import type { ZigbeeEntity } from './entity.js';
  */
 export function moveToColorTemperatureCommand(entity: ZigbeeEntity, data: SubscribeCommandData<ColorControl.MoveToColorTemperatureRequest>): void {
   saveCommand(entity.platform, data);
-  delete entity.publishCache.cachePayload['color'];
+  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
+  const hasColorTemp = entity.hasProperty('color_temp' + postfix);
+  // oxlint-disable-next-line typescript/no-dynamic-delete
+  delete entity.publishCache.cachePayload['color' + postfix];
   if (
     data.endpoint.getAttribute(OnOff.id, 'onOff') === false ||
-    (entity.hasProperty('color_temp') &&
+    (hasColorTemp &&
       data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.ColorTemperatureMireds &&
       data.endpoint.getAttribute(ColorControl.id, 'colorTemperatureMireds') === data.request.colorTemperatureMireds)
   ) {
@@ -52,14 +55,13 @@ export function moveToColorTemperatureCommand(entity: ZigbeeEntity, data: Subscr
   entity.log.debug(
     `Command ${command(data)} called for ${target(entity, data.endpoint)} request: ${data.request.colorTemperatureMireds} transition: ${data.request.transitionTime}`,
   );
-  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
-  if (entity.hasProperty('color_temp')) {
+  if (hasColorTemp) {
     entity.publishCache.publish('moveToColorTemperature', { ['color_temp' + postfix]: data.request.colorTemperatureMireds }, data.request.transitionTime);
   } else {
     const rgb = kelvinToRGB(miredToKelvin(data.request.colorTemperatureMireds));
     entity.publishCache.publish('moveToColorTemperature', { ['color' + postfix]: { r: rgb.r, g: rgb.g, b: rgb.b } }, data.request.transitionTime);
     entity.log.debug(
-      `Command ${command(data)} called for ${target(entity, data.endpoint)} but color_temp property is not available. Converting ${data.request.colorTemperatureMireds} to RGB ${debugStringify(rgb)}.`,
+      `Command ${command(data)} called for ${target(entity, data.endpoint)} but color_temp${postfix} property is not available. Converting ${data.request.colorTemperatureMireds} to RGB ${debugStringify(rgb)}.`,
     );
   }
 }
@@ -73,7 +75,9 @@ export function moveToColorTemperatureCommand(entity: ZigbeeEntity, data: Subscr
  */
 export function moveToColorCommand(entity: ZigbeeEntity, data: SubscribeCommandData<ColorControl.MoveToColorRequest>): void {
   saveCommand(entity.platform, data);
-  delete entity.publishCache.cachePayload['color_temp'];
+  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
+  // oxlint-disable-next-line typescript/no-dynamic-delete
+  delete entity.publishCache.cachePayload['color_temp' + postfix];
   if (
     data.endpoint.getAttribute(OnOff.id, 'onOff') === false ||
     (data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentXAndCurrentY &&
@@ -86,7 +90,6 @@ export function moveToColorCommand(entity: ZigbeeEntity, data: SubscribeCommandD
   entity.log.debug(
     `Command ${command(data)} called for ${target(entity, data.endpoint)} request: X: ${data.request.colorX} Y: ${data.request.colorY} transition: ${data.request.transitionTime}`,
   );
-  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
   entity.publishCache.publish(
     'moveToColor',
     { ['color' + postfix]: { x: Math.round((data.request.colorX / 65536) * 10000) / 10000, y: Math.round((data.request.colorY / 65536) * 10000) / 10000 } },
@@ -103,7 +106,9 @@ export function moveToColorCommand(entity: ZigbeeEntity, data: SubscribeCommandD
  */
 export function moveToHueCommand(entity: ZigbeeEntity, data: SubscribeCommandData<ColorControl.MoveToHueRequest>): void {
   saveCommand(entity.platform, data);
-  delete entity.publishCache.cachePayload['color_temp'];
+  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
+  // oxlint-disable-next-line typescript/no-dynamic-delete
+  delete entity.publishCache.cachePayload['color_temp' + postfix];
   if (
     data.endpoint.getAttribute(OnOff.id, 'onOff') === false ||
     (data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentHueAndCurrentSaturation &&
@@ -113,7 +118,6 @@ export function moveToHueCommand(entity: ZigbeeEntity, data: SubscribeCommandDat
     return;
   }
   entity.log.debug(`Command ${command(data)} called for ${target(entity, data.endpoint)} request: ${data.request.hue} transition: ${data.request.transitionTime}`);
-  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
   entity.publishCache.publish(
     'moveToHue',
     { ['color' + postfix]: { h: Math.round((data.request.hue / 254) * 360), s: Math.round((data.endpoint.getAttribute(ColorControl.id, 'currentSaturation') / 254) * 100) } },
@@ -130,7 +134,9 @@ export function moveToHueCommand(entity: ZigbeeEntity, data: SubscribeCommandDat
  */
 export function moveToSaturationCommand(entity: ZigbeeEntity, data: SubscribeCommandData<ColorControl.MoveToSaturationRequest>): void {
   saveCommand(entity.platform, data);
-  delete entity.publishCache.cachePayload['color_temp'];
+  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
+  // oxlint-disable-next-line typescript/no-dynamic-delete
+  delete entity.publishCache.cachePayload['color_temp' + postfix];
   if (
     data.endpoint.getAttribute(OnOff.id, 'onOff') === false ||
     (data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentHueAndCurrentSaturation &&
@@ -140,7 +146,6 @@ export function moveToSaturationCommand(entity: ZigbeeEntity, data: SubscribeCom
     return;
   }
   entity.log.debug(`Command ${command(data)} called for ${target(entity, data.endpoint)} request: ${data.request.saturation} transition: ${data.request.transitionTime}`);
-  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
   entity.publishCache.publish(
     'moveToSaturation',
     { ['color' + postfix]: { h: Math.round((data.endpoint.getAttribute(ColorControl.id, 'currentHue') / 254) * 360), s: Math.round((data.request.saturation / 254) * 100) } },
@@ -157,7 +162,9 @@ export function moveToSaturationCommand(entity: ZigbeeEntity, data: SubscribeCom
  */
 export function moveToHueAndSaturationCommand(entity: ZigbeeEntity, data: SubscribeCommandData<ColorControl.MoveToHueAndSaturationRequest>): void {
   saveCommand(entity.platform, data);
-  delete entity.publishCache.cachePayload['color_temp'];
+  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
+  // oxlint-disable-next-line typescript/no-dynamic-delete
+  delete entity.publishCache.cachePayload['color_temp' + postfix];
   if (
     data.endpoint.getAttribute(OnOff.id, 'onOff') === false ||
     (data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentHueAndCurrentSaturation &&
@@ -170,7 +177,6 @@ export function moveToHueAndSaturationCommand(entity: ZigbeeEntity, data: Subscr
   entity.log.debug(
     `Command ${command(data)} called for ${target(entity, data.endpoint)} request: ${data.request.hue} - ${data.request.saturation} transition: ${data.request.transitionTime}`,
   );
-  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
   entity.publishCache.publish(
     'moveToHueAndSaturation',
     { ['color' + postfix]: { h: Math.round((data.request.hue / 254) * 360), s: Math.round((data.request.saturation / 254) * 100) } },
@@ -336,12 +342,13 @@ function colorTemperatureLimits({
  * @returns {void} Queues the RGB payload.
  */
 function publishFinalColorTemperature(entity: ZigbeeEntity, data: SubscribeCommandData<unknown>, colorTemperatureMireds: number, transitionTime?: number): void {
-  delete entity.publishCache.cachePayload['color'];
+  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
+  // oxlint-disable-next-line typescript/no-dynamic-delete
+  delete entity.publishCache.cachePayload['color' + postfix];
   const rgb = kelvinToRGB(miredToKelvin(colorTemperatureMireds));
   entity.log.debug(
-    `Command ${command(data)} called for ${target(entity, data.endpoint)} but color_temp property is not available. Converting the final ${colorTemperatureMireds} to RGB ${debugStringify(rgb)}.`,
+    `Command ${command(data)} called for ${target(entity, data.endpoint)} but color_temp${postfix} property is not available. Converting the final ${colorTemperatureMireds} to RGB ${debugStringify(rgb)}.`,
   );
-  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
   entity.publishCache.publish(data.command, { ['color' + postfix]: { r: rgb.r, g: rgb.g, b: rgb.b } }, transitionTime);
 }
 
@@ -378,8 +385,9 @@ function transactionColor(data: SubscribeCommandData<unknown>): { currentX: numb
  * @returns {void} Queues the normalized XY coordinates.
  */
 function publishFinalColor(entity: ZigbeeEntity, data: SubscribeCommandData<unknown>, colorX: number, colorY: number, transitionTime?: number): void {
-  delete entity.publishCache.cachePayload['color_temp'];
   const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
+  // oxlint-disable-next-line typescript/no-dynamic-delete
+  delete entity.publishCache.cachePayload['color_temp' + postfix];
   entity.publishCache.publish(
     data.command,
     { ['color' + postfix]: { x: Math.round((colorX / 65536) * 10000) / 10000, y: Math.round((colorY / 65536) * 10000) / 10000 } },
@@ -447,7 +455,8 @@ export function moveColorTemperatureCommand(entity: ZigbeeEntity, data: Subscrib
     entity.log.debug(`Command ${command(data)} ignored for ${target(entity, data.endpoint)} light OFF`);
     return;
   }
-  if (!entity.hasProperty('color_temp')) {
+  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
+  if (!entity.hasProperty('color_temp' + postfix)) {
     // The move ends at the limit of its direction, and Stop leaves the current color temperature.
     const { minimum, maximum } = colorTemperatureLimits(data);
     const colorTemperatureMireds = rate === 'stop' ? data.endpoint.getAttribute(ColorControl.id, 'colorTemperatureMireds') : rate > 0 ? maximum : minimum;
@@ -455,7 +464,6 @@ export function moveColorTemperatureCommand(entity: ZigbeeEntity, data: Subscrib
     return;
   }
   entity.log.debug(`Command ${command(data)} called for ${target(entity, data.endpoint)} mode: ${ColorControl.MoveMode[data.request.moveMode]} rate: ${data.request.rate} steps/s`);
-  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
   // A Matter limit of 0 means the physical limit, which is the Zigbee2MQTT default when the limit is omitted.
   const limits: { minimum?: number; maximum?: number } = {};
   if (data.request.colorTemperatureMinimumMireds > 0) limits.minimum = data.request.colorTemperatureMinimumMireds;
@@ -481,7 +489,8 @@ export function stepColorTemperatureCommand(entity: ZigbeeEntity, data: Subscrib
     entity.log.debug(`Command ${command(data)} ignored for ${target(entity, data.endpoint)} light OFF`);
     return;
   }
-  if (!entity.hasProperty('color_temp')) {
+  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
+  if (!entity.hasProperty('color_temp' + postfix)) {
     // The step ends at the current color temperature plus the step, within the limits.
     const { minimum, maximum } = colorTemperatureLimits(data);
     const colorTemperatureMireds = Math.min(Math.max(data.endpoint.getAttribute(ColorControl.id, 'colorTemperatureMireds') + amount, minimum), maximum);
@@ -491,7 +500,6 @@ export function stepColorTemperatureCommand(entity: ZigbeeEntity, data: Subscrib
   entity.log.debug(
     `Command ${command(data)} called for ${target(entity, data.endpoint)} mode: ${ColorControl.StepMode[data.request.stepMode]} size: ${data.request.stepSize} transition: ${data.request.transitionTime}`,
   );
-  const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
   const payload = { ['color_temp_step' + postfix]: amount };
   if (entity.publishCache.transition && typeof data.request.transitionTime === 'number') payload['transition'] = data.request.transitionTime / 10;
   entity.publishCache.flushAndSend();
@@ -513,8 +521,8 @@ export function stopMoveStepCommand(entity: ZigbeeEntity, data: SubscribeCommand
   const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
   let payload: Record<string, 'stop'>;
   if (data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.ColorTemperatureMireds) {
-    if (!entity.hasProperty('color_temp')) {
-      entity.log.debug(`Command ${command(data)} ignored for ${target(entity, data.endpoint)} color_temp property is not available`);
+    if (!entity.hasProperty('color_temp' + postfix)) {
+      entity.log.debug(`Command ${command(data)} ignored for ${target(entity, data.endpoint)} color_temp${postfix} property is not available`);
       return;
     }
     payload = { ['color_temp_move' + postfix]: 'stop' };

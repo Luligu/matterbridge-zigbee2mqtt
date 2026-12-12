@@ -75,6 +75,7 @@ If you like this project and find it useful, please consider giving it a star on
 - [zigbeeEntity]: Send the XY color converted by Matterbridge for Matter MoveColor and StepColor when the light was in hue and saturation or color temperature mode.
 - [zigbeeEntity]: Send for Matter MoveColor the XY end point set by Matterbridge: each axis with a nonzero rate at its limit (0.9961 or 0), the other one unchanged.
 - [light]: Ignore brightness and color reports for two seconds after publishing an OFF state so fade-out values do not overwrite stored Matter attributes.
+- [colorControl]: Route color temperature and color commands, incoming reports, and publish cache clearing using the child endpoint suffix instead of root keys. Thanks TorinAsakura (https://github.com/Luligu/matterbridge-zigbee2mqtt/issues/190).
 
 <a href="https://www.buymeacoffee.com/luligugithub"><img src="https://matterbridge.io/assets/bmc-button.svg" alt="Buy me a coffee" width="80"></a>
 

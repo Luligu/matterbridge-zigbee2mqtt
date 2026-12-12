@@ -10,7 +10,7 @@ const MATTER_CREATE_ONLY = true;
 
 import { type MatterbridgeEndpoint, type PlatformMatterbridge, waterValve } from 'matterbridge';
 import { CYAN, db, debugStringify, LogLevel } from 'matterbridge/logger';
-import { DoorLock, PowerSource, Thermostat } from 'matterbridge/matter/clusters';
+import { ColorControl, DoorLock, PowerSource, Thermostat } from 'matterbridge/matter/clusters';
 import {
   createServerNode,
   createTestEnvironment,
@@ -351,6 +351,48 @@ describe('Test ZigbeeEntity', () => {
       platform.z2m.emit('MESSAGE-Edge payloads', { color: { hue: 400, saturation: 50 }, color_mode: 'hs' });
       platform.z2m.emit('MESSAGE-Edge payloads', { color: { x: 2, y: 0.5 }, color_mode: 'xy' });
       expect(updateSpy).not.toHaveBeenCalled();
+    } finally {
+      updateSpy.mockRestore();
+      entity.destroy();
+    }
+  });
+
+  test('MESSAGE update routes child endpoint color_temp, color, and state OFF attributes to the matching child endpoint', () => {
+    const entity = new ZigbeeEntity(platform, { id: 9019, friendly_name: 'Child color entity', description: '', members: [], scenes: [] });
+    const updateSpy = vi.spyOn(entity as any, 'updateAttributeIfChanged').mockImplementation(() => {});
+    (entity as any).isDevice = true;
+    entity.bridgedDevice = {} as MatterbridgeEndpoint;
+    (entity as any).propertyMap.set('color_temp_white', { name: 'color_temp', type: 'light', endpoint: 'white', value_min: 153, value_max: 454 });
+    (entity as any).propertyMap.set('color_rgb', { name: 'color_hs', type: 'light', endpoint: 'rgb' });
+    (entity as any).propertyMap.set('color_xy_child', { name: 'color_xy', type: 'light', endpoint: 'xy_child' });
+    try {
+      platform.z2m.emit('MESSAGE-Child color entity', { color_temp_white: 310, color_mode_white: 'color_temp' });
+      expect(updateSpy).toHaveBeenCalledWith(entity.bridgedDevice, 'white', ColorControl.id, 'colorMode', ColorControl.ColorMode.ColorTemperatureMireds);
+      expect(updateSpy).toHaveBeenCalledWith(entity.bridgedDevice, 'white', ColorControl.id, 'colorTemperatureMireds', 310);
+
+      updateSpy.mockClear();
+      platform.z2m.emit('MESSAGE-Child color entity', { color_temp_white: 600, color_mode_white: 'color_temp' });
+      expect(updateSpy).toHaveBeenCalledWith(entity.bridgedDevice, 'white', ColorControl.id, 'colorTemperatureMireds', 454);
+
+      updateSpy.mockClear();
+      platform.z2m.emit('MESSAGE-Child color entity', { color_rgb: { hue: 180, saturation: 50 }, color_mode_rgb: 'hs' });
+      expect(updateSpy).toHaveBeenCalledWith(entity.bridgedDevice, 'rgb', ColorControl.id, 'colorMode', ColorControl.ColorMode.CurrentHueAndCurrentSaturation);
+      expect(updateSpy).toHaveBeenCalledWith(entity.bridgedDevice, 'rgb', ColorControl.id, 'currentHue', 127);
+      expect(updateSpy).toHaveBeenCalledWith(entity.bridgedDevice, 'rgb', ColorControl.id, 'currentSaturation', 127);
+
+      updateSpy.mockClear();
+      platform.z2m.emit('MESSAGE-Child color entity', { color_xy_child: { x: 0.5, y: 0.4 }, color_mode_xy_child: 'xy' });
+      expect(updateSpy).toHaveBeenCalledWith(entity.bridgedDevice, 'xy_child', ColorControl.id, 'colorMode', ColorControl.ColorMode.CurrentHueAndCurrentSaturation);
+
+      updateSpy.mockClear();
+      platform.z2m.emit('MESSAGE-Child color entity', {
+        state_white: 'OFF',
+        color_temp_white: 300,
+        color_mode_white: 'color_temp',
+        color_temp_rgb: 350,
+      });
+      // state_white OFF strips white's color attributes, while color_temp_rgb without color_mode_rgb does not update color_temp
+      expect(updateSpy).not.toHaveBeenCalledWith(entity.bridgedDevice, 'white', ColorControl.id, 'colorTemperatureMireds', expect.anything());
     } finally {
       updateSpy.mockRestore();
       entity.destroy();

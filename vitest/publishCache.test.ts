@@ -173,6 +173,30 @@ describe('PublishCache', () => {
     expect(publishCommand).toHaveBeenCalledExactlyOnceWith(command, entityName, { color });
   });
 
+  test('should drop only the matching child endpoint color or color_temp cache entry', () => {
+    cache.publish('moveToColor', { color: { x: 0.1, y: 0.2 }, color_white: { r: 1, g: 2, b: 3 }, color_rgb: { h: 10, s: 20 } });
+    cache.publish('moveToColorTemperature', { color_temp_white: 300 });
+    vi.advanceTimersByTime(100);
+
+    expect(publishCommand).toHaveBeenCalledExactlyOnceWith('moveToColorTemperature', entityName, {
+      color: { x: 0.1, y: 0.2 },
+      color_rgb: { h: 10, s: 20 },
+      color_temp_white: 300,
+    });
+
+    publishCommand.mockClear();
+    cache.publish('moveToColorTemperature', { color_temp: 250, color_temp_white: 300, color_temp_rgb: 350 });
+    cache.publish('moveToHueAndSaturation', { color_white: { h: 180, s: 50 }, brightness_white: 120 });
+    vi.advanceTimersByTime(100);
+
+    expect(publishCommand).toHaveBeenCalledExactlyOnceWith('moveToHueAndSaturation', entityName, {
+      color_temp: 250,
+      color_temp_rgb: 350,
+      color_white: { h: 180, s: 50 },
+      brightness_white: 120,
+    });
+  });
+
   test.each([
     { enabled: true, time: 15, payload: { brightness: 50, transition: 1.5 } },
     { enabled: false, time: 15, payload: { brightness: 50 } },

@@ -174,11 +174,14 @@ export class ZigbeeEntity extends EventEmitter {
       }
 
       // Skip updates of all color attributes if state === OFF.
-      if ('state' in payload && payload.state === 'OFF') {
-        this.log.debug(`Skipping color attributes update (state is OFF) ${platform.z2mDevicesRegistered ? 'MQTT message' : 'State update'} for accessory ${this.entityName}`);
-        for (const key of Object.keys(payload)) {
-          // oxlint-disable-next-line typescript/no-dynamic-delete
-          if (['brightness', 'color_temp', 'color', 'color_mode'].includes(key)) delete payload[key];
+      for (const [key, value] of Object.entries(payload)) {
+        if ((key === 'state' || key.startsWith('state_')) && value === 'OFF') {
+          this.log.debug(`Skipping color attributes update (state is OFF) ${platform.z2mDevicesRegistered ? 'MQTT message' : 'State update'} for accessory ${this.entityName}`);
+          const postfix = key.slice('state'.length);
+          for (const attribute of ['brightness', 'color_temp', 'color', 'color_mode']) {
+            // oxlint-disable-next-line typescript/no-dynamic-delete
+            delete payload[attribute + postfix];
+          }
         }
       }
 
@@ -318,32 +321,35 @@ export class ZigbeeEntity extends EventEmitter {
           this.updateAttributeIfChanged(this.bridgedDevice, undefined, Thermostat.id, 'occupiedCoolingSetpoint', value * 100);
         }
 
+        const colorEndpoint = propertyMap?.endpoint === '' ? undefined : propertyMap?.endpoint;
+        const colorModeKey = colorEndpoint ? 'color_mode_' + colorEndpoint : 'color_mode';
+        const isColor = key === 'color' || propertyMap?.name === 'color_hs' || propertyMap?.name === 'color_xy';
+
         // ColorControl colorTemperatureMired (clamped to value_min and value_max) and colorMode
-        if (key === 'color_temp' && 'color_mode' in payload && payload['color_mode'] === 'color_temp' && isValidNumber(value)) {
-          this.updateAttributeIfChanged(this.bridgedDevice, undefined, ColorControl.id, 'colorMode', ColorControl.ColorMode.ColorTemperatureMireds);
-          const colorTemp = this.propertyMap.get('color_temp');
+        if ((key === 'color_temp' || propertyMap?.name === 'color_temp') && payload[colorModeKey] === 'color_temp' && isValidNumber(value)) {
+          this.updateAttributeIfChanged(this.bridgedDevice, colorEndpoint, ColorControl.id, 'colorMode', ColorControl.ColorMode.ColorTemperatureMireds);
           this.updateAttributeIfChanged(
             this.bridgedDevice,
-            undefined,
+            colorEndpoint,
             ColorControl.id,
             'colorTemperatureMireds',
-            Math.max(colorTemp?.value_min ?? 147, Math.min(colorTemp?.value_max ?? 500, value)),
+            Math.max(propertyMap?.value_min ?? 147, Math.min(propertyMap?.value_max ?? 500, value)),
           );
         }
         // ColorControl currentHue, currentSaturation and colorMode
         // oxfmt-ignore
-        if (key === 'color' && 'color_mode' in payload && payload['color_mode'] === 'hs') {
+        if (isColor && payload[colorModeKey] === 'hs') {
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion
           const { hue, saturation } = value as { hue: number; saturation: number };
           if(isValidNumber(hue, 0, 360) && isValidNumber(saturation, 0, 100)) {
-            this.updateAttributeIfChanged(this.bridgedDevice, undefined, ColorControl.id, 'colorMode', ColorControl.ColorMode.CurrentHueAndCurrentSaturation);
-            this.updateAttributeIfChanged(this.bridgedDevice, undefined, ColorControl.id, 'currentHue', Math.round(hue / 360 * 254));
-            this.updateAttributeIfChanged(this.bridgedDevice, undefined, ColorControl.id, 'currentSaturation', Math.round(saturation / 100 * 254));
+            this.updateAttributeIfChanged(this.bridgedDevice, colorEndpoint, ColorControl.id, 'colorMode', ColorControl.ColorMode.CurrentHueAndCurrentSaturation);
+            this.updateAttributeIfChanged(this.bridgedDevice, colorEndpoint, ColorControl.id, 'currentHue', Math.round(hue / 360 * 254));
+            this.updateAttributeIfChanged(this.bridgedDevice, colorEndpoint, ColorControl.id, 'currentSaturation', Math.round(saturation / 100 * 254));
           }
         }
         // ColorControl currentX, currentY and colorMode
         // oxfmt-ignore
-        if (key === 'color' && 'color_mode' in payload && payload['color_mode'] === 'xy') {
+        if (isColor && payload[colorModeKey] === 'xy') {
           // not supported by Apple Home so we convert xy to hue and saturation
           // oxlint-disable-next-line typescript/no-unsafe-type-assertion
           const { x, y } = value as { x: number; y: number };
@@ -352,9 +358,9 @@ export class ZigbeeEntity extends EventEmitter {
             const rgb = xyColorToRgbColor(x, y);
             this.log.debug(`ColorControl xyToHsl ${CYAN}${x}${db} ${CYAN}${y}${db} => h ${CYAN}${hsl.h}${db} s ${CYAN}${hsl.s}${db} l ${CYAN}${hsl.l}${db}`);
             this.log.debug(`ColorControl xyToRgb ${CYAN}${x}${db} ${CYAN}${y}${db} => r ${CYAN}${rgb.r}${db} g ${CYAN}${rgb.g}${db} b ${CYAN}${rgb.b}${db}`);
-            this.updateAttributeIfChanged(this.bridgedDevice, undefined, ColorControl.id, 'colorMode', ColorControl.ColorMode.CurrentHueAndCurrentSaturation);
-            this.updateAttributeIfChanged(this.bridgedDevice, undefined, ColorControl.id, 'currentHue', Math.round(hsl.h / 360 * 254));
-            this.updateAttributeIfChanged(this.bridgedDevice, undefined, ColorControl.id, 'currentSaturation', Math.round(hsl.s / 100 * 254));
+            this.updateAttributeIfChanged(this.bridgedDevice, colorEndpoint, ColorControl.id, 'colorMode', ColorControl.ColorMode.CurrentHueAndCurrentSaturation);
+            this.updateAttributeIfChanged(this.bridgedDevice, colorEndpoint, ColorControl.id, 'currentHue', Math.round(hsl.h / 360 * 254));
+            this.updateAttributeIfChanged(this.bridgedDevice, colorEndpoint, ColorControl.id, 'currentSaturation', Math.round(hsl.s / 100 * 254));
           }
         }
       });

@@ -116,13 +116,25 @@ export class PublishCache {
    */
   publish(command: string = 'unknown', payload?: Payload, transitionTime?: number | null): void {
     // Drop the cached value for the other color mode so it cannot override the latest color command.
-    if (command === 'moveToColorTemperature') {
-      delete this.cachePayload['color'];
-    } else if (command === 'moveToColor' || command === 'moveToHueAndSaturation' || command === 'moveToHue' || command === 'moveToSaturation') {
-      delete this.cachePayload['color_temp'];
+    if (payload) {
+      if (command === 'moveToColorTemperature') {
+        for (const key of Object.keys(payload)) {
+          if (key === 'color_temp' || key.startsWith('color_temp_')) {
+            // oxlint-disable-next-line typescript/no-dynamic-delete
+            delete this.cachePayload['color' + key.slice('color_temp'.length)];
+          }
+        }
+      } else if (command === 'moveToColor' || command === 'moveToHueAndSaturation' || command === 'moveToHue' || command === 'moveToSaturation') {
+        for (const key of Object.keys(payload)) {
+          if (key === 'color' || key.startsWith('color_')) {
+            // oxlint-disable-next-line typescript/no-dynamic-delete
+            delete this.cachePayload['color_temp' + key.slice('color'.length)];
+          }
+        }
+      }
+      // Merge the new payload into the cache payload
+      this.cachePayload = { ...this.cachePayload, ...payload };
     }
-    // Merge the new payload into the cache payload
-    if (payload) this.cachePayload = { ...this.cachePayload, ...payload };
     // zigbee2mqtt transition is in seconds (also 0.1) and Matter transition is in tenths of seconds, so we convert it to zigbee2mqtt transition and we only add it if the transition is enabled and the transition time is valid
     if (this.transition && transitionTime && transitionTime / 10 >= 0) this.cachePayload['transition'] = transitionTime / 10;
     clearTimeout(this.cachePublishTimeout);

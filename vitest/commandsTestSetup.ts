@@ -31,6 +31,8 @@ export interface CommandOptions {
   properties?: readonly string[];
   /** Whether the publish cache forwards the transition. */
   transition?: boolean;
+  /** Initial entries in the publish cache payload. */
+  initialCachePayload?: Record<string, unknown>;
 }
 
 /** The outcome of a command listener run. */
@@ -63,7 +65,7 @@ function createFixture(options: CommandOptions): CommandFixture {
   const calls = vi.fn();
   const debug = vi.fn<AnsiLogger['debug']>();
   const subscribeCommand = vi.fn<CommandFixture['subscribeCommand']>();
-  const cachePayload: Record<string, unknown> = {};
+  const cachePayload: Record<string, unknown> = { ...options.initialCachePayload };
   const platform = {
     name: 'matterbridge-zigbee2mqtt',
     log: new AnsiLogger({ logName: 'Commands', logLevel: LogLevel.INFO }),
