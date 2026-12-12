@@ -113,6 +113,8 @@ If the blackList is defined the devices included will not be exposed to Matter.
 
 If any device creates issues put it in the blackList.
 
+If the filterByFeature is defined only the devices with one of the listed z2m features are exposed to Matter, and the whiteList and blackList apply to them. A feature is matched by its z2m name or property (e.g. temperature or contact), not by the type of an expose. A group is exposed when one of its members has a listed feature.
+
 The switchList, lightList, outletList, valveList and pumpList change how a z2m device or group is exposed: as a switch, light, outlet, water valve or pump. A valve or pump is binary (on/off, no level) and is driven by the original z2m state property; the other sensors and the feature blacklists are kept. Entries are matched by name only, with no device or group member checks (empty groups included). An entry can be in one list only: at startup duplicates are removed, keeping the first in the order switchList, lightList, outletList, valveList, pumpList, an error is logged and the cleaned config is saved.
 
 Matter valve Open/Close and pump On/Off publish ON/OFF to z2m, and z2m state reports update Matter without being sent back to the device. Open takes `openDuration` in seconds (`defaultOpenDuration` when omitted, `null` for no limit); when it expires the plugin publishes OFF. Reopening restarts the timer and a Matter Close cancels it. Timers are lost on plugin restart, and nothing reaches the device while it or the broker is offline.
@@ -149,6 +151,7 @@ These are the default vules:
   "rejectUnauthorized": true,
   "whiteList": [],
   "blackList": [],
+  "filterByFeature": [],
   "switchList": [],
   "lightList": [],
   "outletList": [],

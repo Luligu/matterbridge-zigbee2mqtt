@@ -76,8 +76,8 @@
     "coverage": {
       "lines": 100,
       "functions": 100,
-      "branches": 90,
-      "statements": 95
+      "branches": 100,
+      "statements": 100
     },
     "ignore": {
       "git": [
@@ -107,7 +107,7 @@
     "test": "vitest run",
     "test:watch": "vitest watch",
     "test:verbose": "vitest run --reporter verbose",
-    "test:coverage": "vitest run --coverage --coverage.thresholds.statements=95 --coverage.thresholds.branches=90 --coverage.thresholds.lines=100 --coverage.thresholds.functions=100",
+    "test:coverage": "vitest run --coverage --coverage.thresholds.statements=100 --coverage.thresholds.branches=100 --coverage.thresholds.lines=100 --coverage.thresholds.functions=100",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "format": "oxfmt",

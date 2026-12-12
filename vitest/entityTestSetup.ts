@@ -77,6 +77,7 @@ export function createEntityTestPlatform(matterbridge: PlatformMatterbridge): Zi
     zigbeeFrontend: 'http://localhost:8080',
     blackList: [],
     whiteList: [],
+    filterByFeature: [],
     switchList: [],
     lightList: [],
     outletList: [],
