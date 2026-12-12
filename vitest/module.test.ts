@@ -147,12 +147,12 @@ describe('TestPlatform', () => {
     await platform.onShutdown();
   });
 
-  it.each(['1.0.0', '3.11.0', '3.11.1'])('should not initialize platform with unsupported version %s', (matterbridgeVersion) => {
-    expect(() => new ZigbeePlatform({ ...matterbridge, matterbridgeVersion }, log, mockConfig)).toThrow('This plugin requires Matterbridge version >= "3.11.2".');
+  it.each(['1.0.0', '3.11.0', '3.11.1', '3.11.2', '3.11.3', '3.11.4', '3.11.5', '3.11.6'])('should not initialize platform with unsupported version %s', (matterbridgeVersion) => {
+    expect(() => new ZigbeePlatform({ ...matterbridge, matterbridgeVersion }, log, mockConfig)).toThrow('This plugin requires Matterbridge version >= "3.11.7".');
   });
 
-  it('should initialize platform with minimum supported version 3.11.2', async () => {
-    const platform = new ZigbeePlatform({ ...matterbridge, matterbridgeVersion: '3.11.2' }, log, { ...mockConfig });
+  it('should initialize platform with minimum supported version 3.11.7', async () => {
+    const platform = new ZigbeePlatform({ ...matterbridge, matterbridgeVersion: '3.11.7' }, log, { ...mockConfig });
     expect(platform).toBeInstanceOf(ZigbeePlatform);
     await platform.onShutdown();
   });

@@ -33,6 +33,10 @@ If you like this project and find it useful, please consider giving it a star on
 
 ## [3.4.0] - Dev branch
 
+### Breaking changes
+
+- [matterbridge]: Require Matterbridge v.3.11.7 in the plugin version check.
+
 ### Added
 
 - [zigbeeEntity]: Forward Matter Move, Step, and Stop commands, including their WithOnOff variants, to Zigbee2MQTT for devices and groups.
@@ -51,7 +55,7 @@ If you like this project and find it useful, please consider giving it a star on
 - [zigbeeEntity]: Split the Matter command listeners by cluster (`src/identifyCommands.ts`, `src/onOffCommands.ts`, `src/levelControlCommands.ts`, `src/colorControlCommands.ts`), each with its own test file, and keep the shared helpers in `src/commands.ts`.
 - [scripts]: Update `scripts/badges.mjs` to v.1.0.1: write the badge to `npm-<package name>.json` in the gist, so the script works unchanged in every repository (here `npm-matterbridge-zigbee2mqtt.json`), and document in its header the steps to switch on the badge in a repository.
 - [workflows]: Skip `.github/workflows/badges.yml` instead of failing when the `GIST_ID` variable or the `GIST_TOKEN` secret is not set.
-- [package]: Set `automator.workflow` to `dev`, so the build, codecov and publish workflows clone the matterbridge `dev` branch.
+- [package]: Remove `automator.workflow`, so the build, codecov and publish workflows clone the matterbridge `main` branch.
 - [package]: Upgrade package.
 - [agents]: Update `AGENTS.md` to v.1.0.15.
 - [package]: Bump `mqtt` to v.5.17.0.
