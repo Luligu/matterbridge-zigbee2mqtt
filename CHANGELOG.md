@@ -57,7 +57,7 @@ If you like this project and find it useful, please consider giving it a star on
 - [workflows]: Skip `.github/workflows/badges.yml` instead of failing when the `GIST_ID` variable or the `GIST_TOKEN` secret is not set.
 - [package]: Remove `automator.workflow`, so the build, codecov and publish workflows clone the matterbridge `main` branch.
 - [package]: Upgrade package.
-- [agents]: Update `AGENTS.md` to v.1.0.15.
+- [agents]: Update `AGENTS.md` to v.1.0.16.
 - [package]: Bump `mqtt` to v.5.17.0.
 - [package]: Bump `oxfmt` to v.0.82.0.
 - [package]: Bump `oxlint` to v.1.97.0.
@@ -65,6 +65,7 @@ If you like this project and find it useful, please consider giving it a star on
 - [agents]: Update `.agents/README.md` to v.1.0.8.
 - [agents]: Update `.agents/rules/chip-tests.instructions.md`, `.claude/rules/chip-tests/chip-tests.instructions.md` and `.github/instructions/chip-tests/chip-tests.instructions.md` to v.1.0.2.
 - [config]: Update `SHARED-AGENTS.md` to v.1.0.2.
+- [vscode]: Update `.vscode/settings.json` to v.1.0.22.
 
 ### Fixed
 

@@ -57,6 +57,7 @@
     "www.ietf.org": true
   },
   "chat.defaultConfiguration": {
+    // Use interactive and assisted mode for chat agents.
     "mode": "interactive",
     "approvals": "assisted"
   },
