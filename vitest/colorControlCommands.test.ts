@@ -258,8 +258,13 @@ describe('Color Control relative command listeners', () => {
   ] as const)(
     'should queue the final color temperature as RGB for %s with %j and %j when the entity has no color_temp property',
     (command, listener, request, limits, child, transitionTime, mireds) => {
-      const { calls } = runCommand(listener, 'colorControl', command, request, { child, attributes: { colorTemperatureMireds: 250, ...limits } });
+      const { calls, cachePayload } = runCommand(listener, 'colorControl', command, request, {
+        child,
+        attributes: { colorTemperatureMireds: 250, ...limits },
+        initialCachePayload: { color_temp: 250, color_temp_left: 275 },
+      });
 
+      expect(cachePayload).toEqual(child ? { color_temp: 250 } : { color_temp_left: 275 });
       expect(calls).toEqual([['publish', command, { [child ? 'color_left' : 'color']: rgb(mireds) }, transitionTime]]);
     },
   );

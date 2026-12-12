@@ -2113,8 +2113,11 @@ describe('Test ZigbeeDevice', () => {
       const colorTemperatureMireds = 250;
       const rgb = kelvinToRGB(miredToKelvin(colorTemperatureMireds));
       publishCommandSpy.mockClear();
+      // Simulate a stored temperature queued by On before the RGB fallback.
+      entity.publishCache.cachePayload = { state_l2: 'ON', color_temp: 200, color_temp_l1: 300, color_temp_l2: 275 };
       await invokeBehaviorCommand(l2, 'ColorControl', 'moveToColorTemperature', { ...options, colorTemperatureMireds });
-      await vi.waitFor(() => expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith('moveToColorTemperature', z2mDevice.friendly_name, { color_l2: rgb }), waitOptions);
+      const expected = { state_l2: 'ON', color_temp: 200, color_temp_l1: 300, color_l2: rgb };
+      await vi.waitFor(() => expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith('moveToColorTemperature', z2mDevice.friendly_name, expected), waitOptions);
 
       const colorCommands = [
         ['moveToColor', { colorX: 32000, colorY: 30000 }, { color_l2: { x: 0.4883, y: 0.4578 } }],

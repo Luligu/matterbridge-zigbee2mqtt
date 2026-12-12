@@ -58,6 +58,8 @@ export function moveToColorTemperatureCommand(entity: ZigbeeEntity, data: Subscr
   if (hasColorTemp) {
     entity.publishCache.publish('moveToColorTemperature', { ['color_temp' + postfix]: data.request.colorTemperatureMireds }, data.request.transitionTime);
   } else {
+    // oxlint-disable-next-line typescript/no-dynamic-delete
+    delete entity.publishCache.cachePayload['color_temp' + postfix];
     const rgb = kelvinToRGB(miredToKelvin(data.request.colorTemperatureMireds));
     entity.publishCache.publish('moveToColorTemperature', { ['color' + postfix]: { r: rgb.r, g: rgb.g, b: rgb.b } }, data.request.transitionTime);
     entity.log.debug(
@@ -345,6 +347,8 @@ function publishFinalColorTemperature(entity: ZigbeeEntity, data: SubscribeComma
   const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
   // oxlint-disable-next-line typescript/no-dynamic-delete
   delete entity.publishCache.cachePayload['color' + postfix];
+  // oxlint-disable-next-line typescript/no-dynamic-delete
+  delete entity.publishCache.cachePayload['color_temp' + postfix];
   const rgb = kelvinToRGB(miredToKelvin(colorTemperatureMireds));
   entity.log.debug(
     `Command ${command(data)} called for ${target(entity, data.endpoint)} but color_temp${postfix} property is not available. Converting the final ${colorTemperatureMireds} to RGB ${debugStringify(rgb)}.`,
