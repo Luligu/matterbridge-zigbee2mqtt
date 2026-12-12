@@ -1320,6 +1320,16 @@ describe('TestPlatform', () => {
       expect(createGroup).not.toHaveBeenCalledWith(filterPlatform, emptyGroup);
     });
 
+    it('should skip a group when z2mBridgeDevices is undefined while a filter is set', async () => {
+      filterPlatform.z2mBridgeDevices = undefined;
+      filterPlatform.config.filterByFeature = ['brightness'];
+      const result = await filterPlatform.registerZigbeeGroup(group);
+      expect(result).toBeUndefined();
+      expect(selectDevice).not.toHaveBeenCalled();
+      expect(createGroup).not.toHaveBeenCalled();
+      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.INFO, expect.stringMatching(/Lights.* has no member with a feature in filterByFeature/));
+    });
+
     it('should register a paired device with a feature in the filterByFeature', async () => {
       filterPlatform.config.filterByFeature = ['contact'];
       filterPlatform.z2m.emit('device_interview', contactSensor.friendly_name, contactSensor.ieee_address, 'successful', true);
@@ -1373,6 +1383,16 @@ describe('TestPlatform', () => {
       const snackbarSpy = vi.spyOn(filterPlatform, 'wssSendSnackbarMessage').mockImplementation(() => {});
       await filterPlatform.onConfigure();
       expect(snackbarSpy).not.toHaveBeenCalled();
+    });
+
+    it('should warn in the frontend about all filterByFeature entries when z2mBridgeDevices is undefined', async () => {
+      const snackbarSpy = vi.spyOn(filterPlatform, 'wssSendSnackbarMessage').mockImplementation(() => {});
+      filterPlatform.z2mBridgeDevices = undefined;
+      filterPlatform.config.filterByFeature = ['contact'];
+      await filterPlatform.onConfigure();
+      expect(snackbarSpy).toHaveBeenCalledTimes(2);
+      expect(snackbarSpy).toHaveBeenCalledWith('Zigbee2MQTT: filtering by feature "contact"', 60, 'success');
+      expect(snackbarSpy).toHaveBeenCalledWith('Zigbee2MQTT: feature "contact" set in filterByFeature not found on any device. Check the feature name.', 0, 'warning');
     });
   });
 

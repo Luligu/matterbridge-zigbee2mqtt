@@ -3,7 +3,7 @@
  * @description This file contains the class ZigbeePlatform.
  * @author Luca Liguori
  * @created 2023-12-29
- * @version 3.2.0
+ * @version 3.3.0
  * @license Apache-2.0
  *
  * Copyright 2023, 2024, 2025, 2026, 2027 Luca Liguori.
@@ -621,13 +621,13 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
       }
     }, this.availabilityTimeoutMs).unref();
 
-    this.log.info(`Platform ${this.config.name} configured successfully`);
-
     const { filterByFeature } = this.config;
     if (filterByFeature.length > 0) this.wssSendSnackbarMessage(`Zigbee2MQTT: filtering by feature "${filterByFeature.join(', ')}"`, 60, 'success');
     for (const feature of this.getUnmatchedFeatures(this.z2mBridgeDevices ?? [])) {
       this.wssSendSnackbarMessage(`Zigbee2MQTT: feature "${feature}" set in filterByFeature not found on any device. Check the feature name.`, 0, 'warning');
     }
+
+    this.log.info(`Platform ${this.config.name} configured successfully`);
   }
 
   // oxlint-disable-next-line typescript/require-await

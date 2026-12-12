@@ -107,7 +107,7 @@
     },
     "filterByFeature": {
       "title": "Filter By Feature",
-      "description": "Only the devices with one of these zigbee2mqtt features (e.g. temperature or contact) will be exposed. If the list is empty, no filter is applied.",
+      "description": "Only the devices with one of these zigbee2mqtt features (e.g. temperature or contact) will be exposed; a group is exposed when one of its members has a listed feature. If the list is empty, no filter is applied.",
       "type": "array",
       "items": {
         "type": "string"
