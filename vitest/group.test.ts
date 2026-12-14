@@ -8,6 +8,8 @@ const NAME = 'Group';
 const MATTER_PORT = 6002;
 const MATTER_CREATE_ONLY = true;
 
+import { readFileSync } from 'node:fs';
+
 import { invokeBehaviorCommand, invokeSubscribeHandler, MatterbridgeEndpoint, onOffLight, onOffLightSwitch, onOffPlugInUnit, pump, waterValve } from 'matterbridge';
 import { db, debugStringify, hk, ign, LogLevel, rs } from 'matterbridge/logger';
 import { ColorControl, OnOff, Thermostat, ValveConfigurationAndControl, WindowCovering } from 'matterbridge/matter/clusters';
@@ -34,6 +36,14 @@ import type { ZigbeePlatform } from '../src/module.js';
 import type { Payload } from '../src/payloadTypes.js';
 import type { BridgeGroup } from '../src/zigbee2mqttTypes.js';
 import { createEntityTestPlatform, mockEntityMqtt } from './entityTestSetup.js';
+
+// matterbridge >= 3.11.8 requires the IndexBehavior ('index' cluster server) on every endpoint with the BridgedNode device type.
+// TODO: remove this version check when the plugin requires matterbridge >= 3.11.8.
+// Read the installed matterbridge version so the expected cluster name lists include 'index' only when it is present.
+const installedMatterbridgeVersion: string = JSON.parse(readFileSync(new URL('../node_modules/matterbridge/package.json', import.meta.url), 'utf-8')).version;
+const expectIndexClusterServer = installedMatterbridgeVersion !== '3.11.7';
+// Prepends the 'index' cluster server right after 'descriptor' when the installed matterbridge has the IndexBehavior.
+const expectedClusterNames = (names: string[]): string[] => (expectIndexClusterServer ? ['descriptor', 'index', ...names.slice(1)] : names);
 
 const { publishCommandSpy } = mockEntityMqtt();
 
@@ -84,7 +94,7 @@ describe('Test ZigbeeGroup', () => {
     expect(device).toBeInstanceOf(MatterbridgeEndpoint);
     if (!device) throw new Error('MatterbridgeEndpoint is undefined');
     // oxfmt-ignore
-    expect(device.getAllClusterServerNames()).toEqual(["descriptor", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "groups", "scenesManagement", "onOff", "fixedLabel"]);
+    expect(device.getAllClusterServerNames()).toEqual(expectedClusterNames(["descriptor", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "groups", "scenesManagement", "onOff", "fixedLabel"]));
     expect(device.getChildEndpoints()).toHaveLength(0);
 
     vi.clearAllMocks();
@@ -205,7 +215,7 @@ describe('Test ZigbeeGroup', () => {
     expect(device).toBeInstanceOf(MatterbridgeEndpoint);
     if (!device) throw new Error('MatterbridgeEndpoint is undefined');
     // oxfmt-ignore
-    expect(device.getAllClusterServerNames()).toEqual(["descriptor", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "groups", "scenesManagement", "onOff", "levelControl", "colorControl", "fixedLabel"]);
+    expect(device.getAllClusterServerNames()).toEqual(expectedClusterNames(["descriptor", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "groups", "scenesManagement", "onOff", "levelControl", "colorControl", "fixedLabel"]));
     expect(device.getChildEndpoints()).toHaveLength(0);
 
     vi.clearAllMocks();
@@ -385,7 +395,7 @@ describe('Test ZigbeeGroup', () => {
     expect(device).toBeInstanceOf(MatterbridgeEndpoint);
     if (!device) throw new Error('MatterbridgeEndpoint is undefined');
     // oxfmt-ignore
-    expect(device.getAllClusterServerNames()).toEqual(["descriptor", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "windowCovering", "fixedLabel"]);
+    expect(device.getAllClusterServerNames()).toEqual(expectedClusterNames(["descriptor", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "windowCovering", "fixedLabel"]));
     expect(device.getChildEndpoints()).toHaveLength(0);
 
     vi.clearAllMocks();
@@ -463,7 +473,7 @@ describe('Test ZigbeeGroup', () => {
     expect(device).toBeInstanceOf(MatterbridgeEndpoint);
     if (!device) throw new Error('MatterbridgeEndpoint is undefined');
     // oxfmt-ignore
-    expect(device.getAllClusterServerNames()).toEqual(["descriptor", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "thermostat", "fixedLabel"]);
+    expect(device.getAllClusterServerNames()).toEqual(expectedClusterNames(["descriptor", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "thermostat", "fixedLabel"]));
     expect(device.getChildEndpoints()).toHaveLength(0);
 
     vi.clearAllMocks();
@@ -521,7 +531,7 @@ describe('Test ZigbeeGroup', () => {
     expect(device).toBeInstanceOf(MatterbridgeEndpoint);
     if (!device) throw new Error('MatterbridgeEndpoint is undefined');
     // oxfmt-ignore
-    expect(device.getAllClusterServerNames()).toEqual(["descriptor", "matterbridge", "onOff", "bridgedDeviceBasicInformation", "powerSource", "identify", "binding", "fixedLabel"]);
+    expect(device.getAllClusterServerNames()).toEqual(expectedClusterNames(["descriptor", "matterbridge", "onOff", "bridgedDeviceBasicInformation", "powerSource", "identify", "binding", "fixedLabel"]));
     expect(device.getChildEndpoints()).toHaveLength(0);
 
     vi.clearAllMocks();
