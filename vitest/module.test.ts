@@ -27,7 +27,7 @@ import {
   windowCovering,
 } from 'matterbridge';
 import { db, hk, idn, ign, LogLevel, or, rs, YELLOW } from 'matterbridge/logger';
-import { ColorControl, Thermostat } from 'matterbridge/matter/clusters';
+import { ColorControl, DoorLock, Thermostat } from 'matterbridge/matter/clusters';
 import { flushAsync } from 'matterbridge/test-utils';
 import {
   addMatterbridge,
@@ -705,6 +705,44 @@ describe('TestPlatform', () => {
     );
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command permit_join false called for ${idn}${friendlyName}${rs}${db}`));
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command permit_join true called for ${idn}${friendlyName}${rs}${db}`));
+    expect(publishSpy).toHaveBeenCalledWith('bridge/request/permit_join', '', JSON.stringify({ time: 0, device: friendlyName }));
+    expect(publishSpy).toHaveBeenCalledWith('bridge/request/permit_join', '', JSON.stringify({ time: 254, device: friendlyName }));
+  });
+
+  it('should lock unlocked router DoorLock when permit_join expires in bridge-info', async () => {
+    const coordinator = platform.zigbeeEntities.find((entity) => entity.entityName === 'Coordinator');
+    expect(coordinator?.bridgedDevice).toBeDefined();
+    if (!coordinator?.bridgedDevice || !platform.z2mBridgeInfo) return;
+
+    const permitJoinSpy = vi.fn();
+    platform.z2m.on('permit_join', permitJoinSpy);
+    const previousInfo = platform.z2mBridgeInfo;
+    try {
+      // true -> false when Unlocked locks the Coordinator
+      await coordinator.bridgedDevice.setAttribute(DoorLock.id, 'lockState', DoorLock.LockState.Unlocked, log);
+      platform.z2mBridgeInfo = { ...previousInfo, permit_join: true };
+      platform.z2m.emit('bridge-info', { ...previousInfo, permit_join: false });
+      await wait(50);
+      expect(permitJoinSpy).toHaveBeenCalledExactlyOnceWith('Coordinator', 0, false);
+      expect(coordinator.bridgedDevice.getAttribute(DoorLock.id, 'lockState')).toBe(DoorLock.LockState.Locked);
+
+      // true -> false when already Locked does not re-emit
+      permitJoinSpy.mockClear();
+      platform.z2mBridgeInfo = { ...previousInfo, permit_join: true };
+      platform.z2m.emit('bridge-info', { ...previousInfo, permit_join: false });
+      await wait(50);
+      expect(permitJoinSpy).not.toHaveBeenCalled();
+
+      // false -> true does not emit (never unlocks untouched routers)
+      permitJoinSpy.mockClear();
+      platform.z2mBridgeInfo = { ...previousInfo, permit_join: false };
+      platform.z2m.emit('bridge-info', { ...previousInfo, permit_join: true });
+      await wait(50);
+      expect(permitJoinSpy).not.toHaveBeenCalled();
+    } finally {
+      platform.z2m.off('permit_join', permitJoinSpy);
+      platform.z2mBridgeInfo = previousInfo;
+    }
   });
 
   it('should expose Gledopto RGBCTT light I as extendedColorLight', async () => {

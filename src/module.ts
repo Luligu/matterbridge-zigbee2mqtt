@@ -3,7 +3,7 @@
  * @description This file contains the class ZigbeePlatform.
  * @author Luca Liguori
  * @created 2023-12-29
- * @version 3.3.0
+ * @version 3.3.1
  * @license Apache-2.0
  *
  * Copyright 2023, 2024, 2025, 2026, 2027 Luca Liguori.
@@ -248,6 +248,7 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
     this.z2m.on('bridge-info', (bridgeInfo: BridgeInfo) => {
       /* v8 ignore next */
       if (bridgeInfo === null || bridgeInfo === undefined) return;
+      const previousPermitJoin = this.z2mBridgeInfo?.permit_join;
       this.z2mBridgeInfo = bridgeInfo;
       this.log.info(
         `zigbee2MQTT version ${this.z2mBridgeInfo.version} zh version ${this.z2mBridgeInfo.zigbee_herdsman.version} zhc version ${this.z2mBridgeInfo.zigbee_herdsman_converters.version}`,
@@ -258,6 +259,13 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
       if (this.z2mBridgeInfo.config.advanced.legacy_availability_payload)
         this.log.info(`zigbee2MQTT advanced.legacy_availability_payload is ${this.z2mBridgeInfo.config.advanced.legacy_availability_payload}`);
       if (this.z2mBridgeInfo.config.frontend?.package) this.log.info(`zigbee2MQTT frontend.package is ${this.z2mBridgeInfo.config.frontend?.package}`);
+      if (previousPermitJoin === true && !bridgeInfo.permit_join) {
+        for (const entity of this.zigbeeEntities) {
+          if (entity.isRouter && entity.bridgedDevice?.getAttribute(DoorLock, 'lockState') === DoorLock.LockState.Unlocked) {
+            this.z2m.emit('permit_join', entity.bridgedDevice.deviceName, 0, false);
+          }
+        }
+      }
     });
 
     this.z2m.on('bridge-devices', (devices: BridgeDevice[]) => {

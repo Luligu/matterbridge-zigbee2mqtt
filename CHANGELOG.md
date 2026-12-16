@@ -77,6 +77,7 @@ If you like this project and find it useful, please consider giving it a star on
 - [light]: Ignore brightness and color reports for two seconds after publishing an OFF state so fade-out values do not overwrite stored Matter attributes.
 - [colorControl]: Route color temperature and color commands, incoming reports, and publish cache clearing using the child endpoint suffix instead of root keys. Thanks TorinAsakura (https://github.com/Luligu/matterbridge-zigbee2mqtt/issues/190).
 - [colorControl]: Clear the endpoint's cached color temperature when converting a temperature command to RGB.
+- [permitJoin]: Update `bridge/request/permit_join` to `{ time: 254, device }` / `{ time: 0, device }`, handle Zigbee2MQTT 2.x `bridge/response/permit_join` (`data.time`) and `bridge/info` (`permit_join_end`), and lock unlocked router DoorLocks when `permit_join` expires in `bridge/info`.
 
 <a href="https://www.buymeacoffee.com/luligugithub"><img src="https://matterbridge.io/assets/bmc-button.svg" alt="Buy me a coffee" width="80"></a>
 

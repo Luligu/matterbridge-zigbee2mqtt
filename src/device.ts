@@ -3,7 +3,7 @@
  * @description Builds Matter endpoints for Zigbee devices.
  * @author Luca Liguori
  * @created 2023-12-29
- * @version 1.0.1
+ * @version 1.0.2
  * @license Apache-2.0
  *
  * Copyright 2023, 2024, 2025, 2026, 2027 Luca Liguori.
@@ -132,12 +132,12 @@ export class ZigbeeDevice extends ZigbeeEntity {
       zigbeeDevice.bridgedDevice.addCommandHandler('lockDoor', () => {
         zigbeeDevice.log.debug(`Command permit_join false called for ${zigbeeDevice.ien}${device.friendly_name}${rs}${db}`);
         // await zigbeeDevice.bridgedDevice?.setAttribute(DoorLock.id, 'lockState', DoorLock.LockState.Locked, zigbeeDevice.log);
-        zigbeeDevice.publishCommand('permit_join false', 'bridge/request/permit_join', { value: false });
+        zigbeeDevice.publishCommand('permit_join false', 'bridge/request/permit_join', { time: 0, device: device.friendly_name });
       });
       zigbeeDevice.bridgedDevice.addCommandHandler('unlockDoor', () => {
         zigbeeDevice.log.debug(`Command permit_join true called for ${zigbeeDevice.ien}${device.friendly_name}${rs}${db}`);
         // await zigbeeDevice.bridgedDevice?.setAttribute(DoorLock.id, 'lockState', DoorLock.LockState.Unlocked, zigbeeDevice.log);
-        zigbeeDevice.publishCommand('permit_join true', 'bridge/request/permit_join', { value: true });
+        zigbeeDevice.publishCommand('permit_join true', 'bridge/request/permit_join', { time: 254, device: device.friendly_name });
       });
 
       return zigbeeDevice;

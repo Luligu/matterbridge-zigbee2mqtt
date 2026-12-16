@@ -3,7 +3,7 @@
  * @description This file contains the types for zigbee2mqtt.
  * @author Luca Liguori
  * @created 2023-11-02
- * @version 1.1.6
+ * @version 1.1.7
  * @license Apache-2.0
  *
  * Copyright 2023, 2024, 2025, 2026 Luca Liguori.
@@ -192,7 +192,7 @@ export interface BridgeInfo {
   };
   log_level: 'debug' | 'info' | 'error' | 'warn';
   permit_join: boolean;
-  permit_join_timeout: number;
+  permit_join_end?: number;
   restart_required: boolean;
   config: ConfigSettings;
   config_schema: unknown;
