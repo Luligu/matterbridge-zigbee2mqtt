@@ -1,7 +1,7 @@
 # <img src="https://matterbridge.io/assets/matterbridge.svg" alt="Matterbridge Logo" width="64px" height="64px">&nbsp;&nbsp;&nbsp;Matterbridge zigbee2mqtt plugin changelog
 
 [![npm version](https://img.shields.io/npm/v/matterbridge-zigbee2mqtt.svg)](https://www.npmjs.com/package/matterbridge-zigbee2mqtt)
-[![npm downloads](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/Luligu/1c0a73ff2310197a1fe370ae884dad54/raw/npm-zigbee2mqtt.json)](https://www.npmjs.com/package/matterbridge-zigbee2mqtt)
+[![npm downloads](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/Luligu/b21088ab9c9f2b119b42c33f0fef218d/raw/npm-matterbridge-zigbee2mqtt.json)](https://www.npmjs.com/package/matterbridge-zigbee2mqtt)
 [![Docker Version](https://img.shields.io/docker/v/luligu/matterbridge/latest?label=docker%20version)](https://hub.docker.com/r/luligu/matterbridge)
 [![Docker Pulls](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/Luligu/b21088ab9c9f2b119b42c33f0fef218d/raw/docker.json)](https://hub.docker.com/r/luligu/matterbridge)
 ![Node.js CI](https://github.com/Luligu/matterbridge-zigbee2mqtt/actions/workflows/build.yml/badge.svg)
@@ -30,6 +30,73 @@ If you like this project and find it useful, please consider giving it a star on
 <a href="https://www.buymeacoffee.com/luligugithub"><img src="https://matterbridge.io/assets/bmc-button.svg" alt="Buy me a coffee" width="120"></a>
 
 ---
+
+## [3.4.0] - 2026-12-23
+
+### Breaking changes
+
+- [matterbridge]: Require Matterbridge v.3.11.8 in the plugin version check.
+
+### Added
+
+- [zigbeeEntity]: Forward Matter Move, Step, and Stop commands, including their WithOnOff variants, to Zigbee2MQTT for devices and groups.
+- [zigbeeEntity]: Forward Matter Color Control MoveHue, StepHue, MoveSaturation, StepSaturation, MoveColorTemperature, StepColorTemperature, and StopMoveStep commands to Zigbee2MQTT for devices and groups.
+- [zigbeeEntity]: Send the final XY color for Matter MoveColor and StepColor, and the final color temperature as RGB for MoveColorTemperature and StepColorTemperature when the light has no `color_temp`.
+- [zigbeeEntity]: Record handled Matter Identify, On/Off, Level Control, and Color Control commands in `matter-commands.txt` when plugin debug logging is enabled.
+- [docs]: Add CHIP Tool examples for testing Matter On/Off, Level Control, and Color Control commands.
+- [platform]: Add filterByFeature to expose only the devices with one of the listed z2m features, and the groups with such a member. Thanks jguluarte (https://github.com/Luligu/matterbridge-zigbee2mqtt/pull/187).
+
+### Changed
+
+- [zigbeeEntity]: Use shared subscriptions for Matter Identify, On/Off (including Toggle), MoveToLevel, and MoveToLevelWithOnOff on devices and groups.
+- [zigbeeEntity]: Subscribe devices and groups to Matter Color Control commands based on the endpoint's attributes.
+- [zigbeeEntity]: Extract command batching and feedback suppression into `PublishCache`.
+- [test]: Cover Matter command forwarding, child endpoint routing, and publish cache behavior.
+- [zigbeeEntity]: Split device, group, and mapping implementations into dedicated modules (`src/device.ts`, `src/group.ts`, `src/mapping.ts`).
+- [zigbeeEntity]: Split the Matter command listeners by cluster (`src/identifyCommands.ts`, `src/onOffCommands.ts`, `src/levelControlCommands.ts`, `src/colorControlCommands.ts`), each with its own test file, and keep the shared helpers in `src/commands.ts`.
+- [scripts]: Update `scripts/badges.mjs` to v.1.0.2.
+- [workflows]: Skip `.github/workflows/badges.yml` instead of failing when the `GIST_ID` variable or the `GIST_TOKEN` secret is not set.
+- [package]: Remove `automator.workflow`, so the build, codecov and publish workflows clone the matterbridge `main` branch.
+- [package]: Upgrade package.
+- [agents]: Update `AGENTS.md` to v.1.0.16.
+- [package]: Bump `mqtt` to v.5.18.1.
+- [package]: Bump `oxfmt` to v.0.84.0.
+- [package]: Bump `oxlint` to v.1.99.0.
+- [package]: Bump `@types/node` to v.26.6.12.
+- [agents]: Update `.agents/README.md` to v.1.0.8.
+- [agents]: Update `.agents/rules/chip-tests.instructions.md`, `.claude/rules/chip-tests/chip-tests.instructions.md` and `.github/instructions/chip-tests/chip-tests.instructions.md` to v.1.0.2.
+- [config]: Update `SHARED-AGENTS.md` to v.1.0.2.
+- [vscode]: Update `.vscode/settings.json` to v.1.0.23.
+- [package]: Bump `oxlint-tsgolint` to v.7.1.2000.
+- [package]: Bump `typescript` to v.7.1.2.
+- [agents]: Update `.agents/rules/testing.instructions.md`, `.claude/rules/testing/testing.instructions.md` and `.github/instructions/testing/testing.instructions.md` to v.1.0.9.
+- [agents]: Update `.claude/settings.json` to v.1.0.13.
+- [codex]: Update `.codex/config.toml` to v.1.0.10.
+- [styleguide]: Update `STYLEGUIDE.md` to v.1.2.0.
+- [config]: Update `src/zigbee2mqtt.ts`.
+
+### Fixed
+
+- [zigbeeGroup]: Remove duplicate plugin debug logs for Matter Identify commands.
+- [zigbeeEntity]: Clamp Matter MoveToLevel and MoveToLevelWithOnOff requests to the endpoint's level bounds before forwarding them.
+- [zigbeeEntity]: Send the XY color converted by Matterbridge for Matter MoveColor and StepColor when the light was in hue and saturation or color temperature mode.
+- [zigbeeEntity]: Send for Matter MoveColor the XY end point set by Matterbridge: each axis with a nonzero rate at its limit (0.9961 or 0), the other one unchanged.
+- [light]: Ignore brightness and color reports for two seconds after publishing an OFF state so fade-out values do not overwrite stored Matter attributes.
+- [colorControl]: Route color temperature and color commands, incoming reports, and publish cache clearing using the child endpoint suffix instead of root keys. Thanks TorinAsakura (https://github.com/Luligu/matterbridge-zigbee2mqtt/issues/190).
+- [colorControl]: Clear the endpoint's cached color temperature when converting a temperature command to RGB.
+- [permitJoin]: Update `bridge/request/permit_join` to `{ time: 254, device }` / `{ time: 0, device }`, handle Zigbee2MQTT 2.x `bridge/response/permit_join` (`data.time`) and `bridge/info` (`permit_join_end`), and lock unlocked router DoorLocks when `permit_join` expires in `bridge/info`.
+- [colorControl]: Stop the active color movement for Matter MoveColor with both rates 0, like StopMoveStep, instead of sending a stale XY color.
+- [colorControl]: Keep the current color for Matter MoveColorTemperature Stop on a light without `color_temp`.
+- [colorControl]: Send the hue, saturation and color temperature converted by Matterbridge for MoveToHue, MoveToSaturation and the RGB fallback of StepColorTemperature.
+- [colorControl]: Clamp Matter MoveToColorTemperature requests to the endpoint's color temperature limits before forwarding them.
+- [colorControl]: Scale the stored XY color by 65536 and round it to 4 decimals when turning on a light, like the color commands.
+- [light]: Do not forward Matter Move and Step commands while the light is off.
+- [light]: Forward every Matter level and color stop also when Matter is off, since MoveWithOnOff Down sets it off while the light is still dimming.
+- [thermostat]: Publish each setpoint changed by SetpointRaiseLower once, within its limits, and never as an invalid value on heating only or cooling only thermostats.
+- [thermostat]: Restart the no update window at each thermostat write from the controller, for devices and groups.
+- [thermostat]: Round the setpoints written by the controller to the `value_step` of the device instead of whole degrees, and publish the exact setpoint for groups (https://github.com/Luligu/matterbridge-zigbee2mqtt/issues/145).
+
+<a href="https://www.buymeacoffee.com/luligugithub"><img src="https://matterbridge.io/assets/bmc-button.svg" alt="Buy me a coffee" width="80"></a>
 
 ## [3.3.3] - 2026-11-29
 

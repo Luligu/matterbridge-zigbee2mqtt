@@ -19,6 +19,7 @@ import {
   dimmableLight,
   doorLock,
   extendedColorLight,
+  invokeBehaviorCommand,
   onOffLight,
   type PlatformMatterbridge,
   powerSource,
@@ -26,7 +27,7 @@ import {
   windowCovering,
 } from 'matterbridge';
 import { db, hk, idn, ign, LogLevel, or, rs, YELLOW } from 'matterbridge/logger';
-import { ColorControl, Thermostat } from 'matterbridge/matter/clusters';
+import { ColorControl, DoorLock, Thermostat } from 'matterbridge/matter/clusters';
 import { flushAsync } from 'matterbridge/test-utils';
 import {
   addMatterbridge,
@@ -44,7 +45,8 @@ import {
 } from 'matterbridge/test-utils/vitest';
 import { getMacAddress, wait } from 'matterbridge/utils';
 
-import { ZigbeeDevice, ZigbeeGroup } from '../src/entity.js';
+import { ZigbeeDevice } from '../src/device.js';
+import { ZigbeeGroup } from '../src/group.js';
 import initializePlugin, { ZigbeePlatform, type ZigbeePlatformConfig } from '../src/module.js';
 import { Zigbee2MQTT } from '../src/zigbee2mqtt.js';
 import type { BridgeDevice, BridgeGroup, BridgeInfo } from '../src/zigbee2mqttTypes.js';
@@ -95,6 +97,7 @@ describe('TestPlatform', () => {
     zigbeeFrontend: 'http://localhost:8080',
     blackList: [],
     whiteList: [],
+    filterByFeature: [],
     switchList: [],
     lightList: [],
     outletList: [],
@@ -145,12 +148,15 @@ describe('TestPlatform', () => {
     await platform.onShutdown();
   });
 
-  it.each(['1.0.0', '3.11.0', '3.11.1'])('should not initialize platform with unsupported version %s', (matterbridgeVersion) => {
-    expect(() => new ZigbeePlatform({ ...matterbridge, matterbridgeVersion }, log, mockConfig)).toThrow('This plugin requires Matterbridge version >= "3.11.2".');
-  });
+  it.each(['1.0.0', '3.11.0', '3.11.1', '3.11.2', '3.11.3', '3.11.4', '3.11.5', '3.11.6', '3.11.7'])(
+    'should not initialize platform with unsupported version %s',
+    (matterbridgeVersion) => {
+      expect(() => new ZigbeePlatform({ ...matterbridge, matterbridgeVersion }, log, mockConfig)).toThrow('This plugin requires Matterbridge version >= "3.11.8".');
+    },
+  );
 
-  it('should initialize platform with minimum supported version 3.11.2', async () => {
-    const platform = new ZigbeePlatform({ ...matterbridge, matterbridgeVersion: '3.11.2' }, log, { ...mockConfig });
+  it('should initialize platform with minimum supported version 3.11.8', async () => {
+    const platform = new ZigbeePlatform({ ...matterbridge, matterbridgeVersion: '3.11.8' }, log, { ...mockConfig });
     expect(platform).toBeInstanceOf(ZigbeePlatform);
     await platform.onShutdown();
   });
@@ -226,6 +232,16 @@ describe('TestPlatform', () => {
       await instance.onShutdown();
       snackbarSpy.mockRestore();
       saveConfigSpy.mockRestore();
+    }
+  });
+
+  it('should default the filterByFeature to empty when the config has none', async () => {
+    const { filterByFeature: _filterByFeature, ...config } = mockConfig;
+    const instance = new ZigbeePlatform(matterbridge, log, config as ZigbeePlatformConfig);
+    try {
+      expect(instance.config.filterByFeature).toEqual([]);
+    } finally {
+      await instance.onShutdown();
     }
   });
 
@@ -682,13 +698,54 @@ describe('TestPlatform', () => {
     expect(device).toBeDefined();
     if (!device) return;
     await device.construction.ready;
-    await device.executeCommandHandler('identify', { identifyTime: 10 }, 'identify', {} as any, device);
+    await device.invokeBehaviorCommand('Identify', 'identify', { identifyTime: 10 });
     await device.executeCommandHandler('lockDoor', {}, 'doorLock', {} as any, device);
     await device.executeCommandHandler('unlockDoor', {}, 'doorLock', {} as any, device);
 
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command identify called for ${idn}${friendlyName}${rs}${db}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(
+      LogLevel.DEBUG,
+      `Command ${hk}identify${db}.${hk}identify${db} (10s) executed for device ${idn}${friendlyName}${rs}${db} endpoint ${entity.eidn}${device.maybeId}${db}:${entity.eidn}${device.maybeNumber}${db}`,
+    );
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command permit_join false called for ${idn}${friendlyName}${rs}${db}`));
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command permit_join true called for ${idn}${friendlyName}${rs}${db}`));
+    expect(publishSpy).toHaveBeenCalledWith('bridge/request/permit_join', '', JSON.stringify({ time: 0, device: friendlyName }));
+    expect(publishSpy).toHaveBeenCalledWith('bridge/request/permit_join', '', JSON.stringify({ time: 254, device: friendlyName }));
+  });
+
+  it('should lock unlocked router DoorLock when permit_join expires in bridge-info', async () => {
+    const coordinator = platform.zigbeeEntities.find((entity) => entity.entityName === 'Coordinator');
+    expect(coordinator?.bridgedDevice).toBeDefined();
+    if (!coordinator?.bridgedDevice || !platform.z2mBridgeInfo) return;
+
+    const permitJoinSpy = vi.fn();
+    platform.z2m.on('permit_join', permitJoinSpy);
+    const previousInfo = platform.z2mBridgeInfo;
+    try {
+      // true -> false when Unlocked locks the Coordinator
+      await coordinator.bridgedDevice.setAttribute(DoorLock.id, 'lockState', DoorLock.LockState.Unlocked, log);
+      platform.z2mBridgeInfo = { ...previousInfo, permit_join: true };
+      platform.z2m.emit('bridge-info', { ...previousInfo, permit_join: false });
+      await wait(50);
+      expect(permitJoinSpy).toHaveBeenCalledExactlyOnceWith('Coordinator', 0, false);
+      expect(coordinator.bridgedDevice.getAttribute(DoorLock.id, 'lockState')).toBe(DoorLock.LockState.Locked);
+
+      // true -> false when already Locked does not re-emit
+      permitJoinSpy.mockClear();
+      platform.z2mBridgeInfo = { ...previousInfo, permit_join: true };
+      platform.z2m.emit('bridge-info', { ...previousInfo, permit_join: false });
+      await wait(50);
+      expect(permitJoinSpy).not.toHaveBeenCalled();
+
+      // false -> true does not emit (never unlocks untouched routers)
+      permitJoinSpy.mockClear();
+      platform.z2mBridgeInfo = { ...previousInfo, permit_join: false };
+      platform.z2m.emit('bridge-info', { ...previousInfo, permit_join: true });
+      await wait(50);
+      expect(permitJoinSpy).not.toHaveBeenCalled();
+    } finally {
+      platform.z2m.off('permit_join', permitJoinSpy);
+      platform.z2mBridgeInfo = previousInfo;
+    }
   });
 
   it('should expose Gledopto RGBCTT light I as extendedColorLight', async () => {
@@ -717,58 +774,41 @@ describe('TestPlatform', () => {
     expect(device).toBeDefined();
     if (!device) return;
     await device.construction.ready;
-    await device.executeCommandHandler('identify', { identifyTime: 10 }, 'identify', {} as any, device);
-    await device.setAttribute('onOff', 'onOff', false);
-    await device.executeCommandHandler('on', {}, 'onOff', {} as any, device);
-    await device.setAttribute('onOff', 'onOff', true);
-    await device.executeCommandHandler('off', {}, 'onOff', {} as any, device);
-    await device.executeCommandHandler('on', {}, 'onOff', {} as any, device);
-    await device.executeCommandHandler('toggle', {}, 'onOff', {} as any, device);
-    await device.executeCommandHandler('on', {}, 'onOff', {} as any, device);
-    await device.setAttribute('onOff', 'onOff', true);
-    await device.executeCommandHandler('moveToLevel', { level: 100, transitionTime: 0, optionsMask: {}, optionsOverride: {} }, 'levelControl', {} as any, device);
-    await device.executeCommandHandler('moveToLevelWithOnOff', { level: 50, transitionTime: 0, optionsMask: {}, optionsOverride: {} }, 'levelControl', {} as any, device);
-    await device.executeCommandHandler(
-      'moveToColorTemperature',
-      { colorTemperatureMireds: 400, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
-      'colorControl',
-      {} as any,
-      device,
-    );
-    await device.executeCommandHandler(
-      'moveToColor',
-      { colorX: 0.2927, colorY: 0.6349, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
-      'colorControl',
-      {} as any,
-      device,
-    );
-    await device.executeCommandHandler(
-      'moveToHue',
-      { hue: 200, direction: ColorControl.Direction.Shortest, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
-      'colorControl',
-      {} as any,
-      device,
-    );
-    await device.executeCommandHandler('moveToSaturation', { saturation: 90, transitionTime: 0, optionsMask: {}, optionsOverride: {} }, 'colorControl', {} as any, device);
-    await device.executeCommandHandler(
-      'moveToHueAndSaturation',
-      { hue: 200, saturation: 90, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
-      'colorControl',
-      {} as any,
-      device,
-    );
+    await invokeBehaviorCommand(device, 'Identify', 'identify', { identifyTime: 10 });
+    await invokeBehaviorCommand(device, 'OnOff', 'on');
+    await invokeBehaviorCommand(device, 'OnOff', 'off');
+    await invokeBehaviorCommand(device, 'OnOff', 'on');
+    await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevel', { level: 100, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevelWithOnOff', { level: 50, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToColorTemperature', { colorTemperatureMireds: 400, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToColor', { colorX: 19182, colorY: 41609, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToHue', {
+      hue: 200,
+      direction: ColorControl.Direction.Shortest,
+      transitionTime: 0,
+      optionsMask: {},
+      optionsOverride: {},
+    });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToSaturation', { saturation: 90, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToHueAndSaturation', { hue: 210, saturation: 90, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
 
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command identify called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command on called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command off called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command toggle called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToLevel called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToLevelWithOnOff called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToColorTemperature called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToColor called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToHue called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToSaturation called for ${idn}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToHueAndSaturation called for ${idn}${friendlyName}${rs}${db}`));
+    const commandTarget = `device ${idn}${friendlyName}${rs}${db} endpoint ${entity.eidn}${device.maybeId}${db}:${entity.eidn}${device.maybeNumber}${db}`;
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}identify${db}.${hk}identify${db} (10s) executed for ${commandTarget}`);
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}onOff${db}.${hk}on${db} executed for ${commandTarget}`);
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}onOff${db}.${hk}off${db} executed for ${commandTarget}`);
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}levelControl${db}.${hk}moveToLevel${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}levelControl${db}.${hk}moveToLevelWithOnOff${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(
+      LogLevel.DEBUG,
+      expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToColorTemperature${db} called for ${commandTarget}`),
+    );
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToColor${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToHue${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToSaturation${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(
+      LogLevel.DEBUG,
+      expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToHueAndSaturation${db} called for ${commandTarget}`),
+    );
   });
 
   it('should expose Window shutter as coverDevice', async () => {
@@ -794,13 +834,16 @@ describe('TestPlatform', () => {
     expect(device).toBeDefined();
     if (!device) return;
     await device.construction.ready;
-    await device.executeCommandHandler('identify', { identifyTime: 10 }, 'identify', {} as any, device);
+    await invokeBehaviorCommand(device, 'Identify', 'identify', { identifyTime: 10 });
     await device.executeCommandHandler('upOrOpen', {}, 'windowCovering', {} as any, device);
     await device.executeCommandHandler('downOrClose', {}, 'windowCovering', {} as any, device);
     await device.executeCommandHandler('stopMotion', {}, 'windowCovering', {} as any, device);
     await device.executeCommandHandler('goToLiftPercentage', { liftPercent100thsValue: 5000 }, 'windowCovering', {} as any, device);
 
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command identify called for ${idn}${friendlyName}${rs}${db}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(
+      LogLevel.DEBUG,
+      `Command ${hk}identify${db}.${hk}identify${db} (10s) executed for device ${idn}${friendlyName}${rs}${db} endpoint ${entity.eidn}${device.maybeId}${db}:${entity.eidn}${device.maybeNumber}${db}`,
+    );
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command upOrOpen called for ${idn}${friendlyName}${rs}${db}`));
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command downOrClose called for ${idn}${friendlyName}${rs}${db}`));
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command stopMotion called for ${idn}${friendlyName}${rs}${db}`));
@@ -830,10 +873,13 @@ describe('TestPlatform', () => {
     expect(device).toBeDefined();
     if (!device) return;
     await device.construction.ready;
-    await device.executeCommandHandler('identify', { identifyTime: 10 }, 'identify', {} as any, device);
+    await invokeBehaviorCommand(device, 'Identify', 'identify', { identifyTime: 10 });
     await device.executeCommandHandler('setpointRaiseLower', { mode: Thermostat.SetpointRaiseLowerMode.Both, amount: 10 }, 'thermostat', {} as any, device);
 
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command identify called for ${idn}${friendlyName}${rs}${db}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(
+      LogLevel.DEBUG,
+      `Command ${hk}identify${db}.${hk}identify${db} (10s) executed for device ${idn}${friendlyName}${rs}${db} endpoint ${entity.eidn}${device.maybeId}${db}:${entity.eidn}${device.maybeNumber}${db}`,
+    );
     expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command setpointRaiseLower called for ${idn}${friendlyName}${rs}${db}`), expect.anything());
   });
 
@@ -880,57 +926,41 @@ describe('TestPlatform', () => {
     expect(device).toBeDefined();
     if (!device) return;
     await device.construction.ready;
-    await device.executeCommandHandler('identify', { identifyTime: 10 }, 'identify', {} as any, device);
-    await device.setAttribute('onOff', 'onOff', false);
-    await device.executeCommandHandler('on', {}, 'onOff', {} as any, device);
-    await device.setAttribute('onOff', 'onOff', true);
-    await device.executeCommandHandler('off', {}, 'onOff', {} as any, device);
-    await device.executeCommandHandler('on', {}, 'onOff', {} as any, device);
-    await device.executeCommandHandler('off', {}, 'onOff', {} as any, device);
-    await device.executeCommandHandler('toggle', {}, 'onOff', {} as any, device);
-    await device.executeCommandHandler('moveToLevel', { level: 100, transitionTime: 0, optionsMask: {}, optionsOverride: {} }, 'levelControl', {} as any, device);
-    await device.executeCommandHandler('moveToLevelWithOnOff', { level: 0, transitionTime: 0, optionsMask: {}, optionsOverride: {} }, 'levelControl', {} as any, device);
-    await device.executeCommandHandler(
-      'moveToColorTemperature',
-      { colorTemperatureMireds: 400, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
-      'colorControl',
-      {} as any,
-      device,
-    );
-    await device.executeCommandHandler(
-      'moveToColor',
-      { colorX: 0.2927, colorY: 0.6349, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
-      'colorControl',
-      {} as any,
-      device,
-    );
-    await device.executeCommandHandler(
-      'moveToHue',
-      { hue: 200, direction: ColorControl.Direction.Shortest, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
-      'colorControl',
-      {} as any,
-      device,
-    );
-    await device.executeCommandHandler('moveToSaturation', { saturation: 90, transitionTime: 0, optionsMask: {}, optionsOverride: {} }, 'colorControl', {} as any, device);
-    await device.executeCommandHandler(
-      'moveToHueAndSaturation',
-      { hue: 200, saturation: 90, transitionTime: 0, optionsMask: {}, optionsOverride: {} },
-      'colorControl',
-      {} as any,
-      device,
-    );
+    await invokeBehaviorCommand(device, 'Identify', 'identify', { identifyTime: 10 });
+    await invokeBehaviorCommand(device, 'OnOff', 'on');
+    await invokeBehaviorCommand(device, 'OnOff', 'off');
+    await invokeBehaviorCommand(device, 'OnOff', 'on');
+    await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevel', { level: 100, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'LevelControl', 'moveToLevelWithOnOff', { level: 50, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToColorTemperature', { colorTemperatureMireds: 400, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToColor', { colorX: 19182, colorY: 41609, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToHue', {
+      hue: 200,
+      direction: ColorControl.Direction.Shortest,
+      transitionTime: 0,
+      optionsMask: {},
+      optionsOverride: {},
+    });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToSaturation', { saturation: 90, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
+    await invokeBehaviorCommand(device, 'ColorControl', 'moveToHueAndSaturation', { hue: 210, saturation: 90, transitionTime: 0, optionsMask: {}, optionsOverride: {} });
 
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command identify called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command on called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command off called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command toggle called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToLevel called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToLevelWithOnOff called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToColorTemperature called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToColor called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToHue called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToSaturation called for ${ign}${friendlyName}${rs}${db}`));
-    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command moveToHueAndSaturation called for ${ign}${friendlyName}${rs}${db}`));
+    const commandTarget = `group ${ign}${friendlyName}${rs}${db} endpoint ${entity.eidn}${device.maybeId}${db}:${entity.eidn}${device.maybeNumber}${db}`;
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}identify${db}.${hk}identify${db} (10s) executed for ${commandTarget}`);
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}onOff${db}.${hk}on${db} executed for ${commandTarget}`);
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, `Command ${hk}onOff${db}.${hk}off${db} executed for ${commandTarget}`);
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}levelControl${db}.${hk}moveToLevel${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}levelControl${db}.${hk}moveToLevelWithOnOff${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(
+      LogLevel.DEBUG,
+      expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToColorTemperature${db} called for ${commandTarget}`),
+    );
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToColor${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToHue${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.DEBUG, expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToSaturation${db} called for ${commandTarget}`));
+    expect(loggerLogSpy).toHaveBeenCalledWith(
+      LogLevel.DEBUG,
+      expect.stringContaining(`Command ${hk}colorControl${db}.${hk}moveToHueAndSaturation${db} called for ${commandTarget}`),
+    );
   });
 
   it('should call updateAvailability', async () => {
@@ -1175,6 +1205,236 @@ describe('TestPlatform', () => {
     const failed = await platform.registerZigbeeGroup({ id: 9993, friendly_name: 'Failed group', description: '', members: [], scenes: [] });
 
     expect(failed).toBeUndefined();
+  });
+
+  describe('filterByFeature', () => {
+    let filterPlatform: ZigbeePlatform;
+    const contactSensor = {
+      friendly_name: 'Contact sensor',
+      ieee_address: '0x01',
+      definition: { exposes: [{ type: 'binary', name: 'contact', property: 'contact' }] },
+    } as BridgeDevice;
+    const light = {
+      friendly_name: 'Light',
+      ieee_address: '0x02',
+      definition: { exposes: [{ type: 'light', features: [{ name: 'brightness', property: 'brightness' }] }] },
+    } as BridgeDevice;
+    const plug = { friendly_name: 'Plug', ieee_address: '0x03', definition: { exposes: [{ type: 'numeric', name: 'power', property: 'power' }] } } as BridgeDevice;
+    const dualSwitch = {
+      friendly_name: 'Dual switch',
+      ieee_address: '0x04',
+      definition: {
+        exposes: [
+          { type: 'switch', features: [{ name: 'state', property: 'state_l1' }] },
+          { type: 'enum', name: 'power_on_behavior', property: 'power_on_behavior' },
+        ],
+      },
+    } as BridgeDevice;
+    const siren = {
+      friendly_name: 'Siren',
+      ieee_address: '0x05',
+      definition: { exposes: [{ type: 'composite', name: 'warning', features: [{ name: 'mode', property: 'mode' }] }] },
+    } as BridgeDevice;
+    const coordinator = { friendly_name: 'Coordinator', ieee_address: '0x00' } as BridgeDevice;
+    const group: BridgeGroup = { id: 7, friendly_name: 'Lights', description: '', members: [{ ieee_address: light.ieee_address, endpoint: 1 }], scenes: [] };
+    const emptyGroup: BridgeGroup = { id: 8, friendly_name: 'Empty group', description: '', members: [], scenes: [] };
+    const selectDevice = vi.fn<(serial: string, name: string) => void>();
+    const createDevice = vi.fn<(platform: ZigbeePlatform, device: BridgeDevice) => Promise<ZigbeeDevice>>(async () => ({}) as ZigbeeDevice);
+    const createGroup = vi.fn<(platform: ZigbeePlatform, group: BridgeGroup) => Promise<ZigbeeGroup>>(async () => ({}) as ZigbeeGroup);
+
+    beforeEach(() => {
+      filterPlatform = new ZigbeePlatform(matterbridge, log, { ...mockConfig });
+      filterPlatform.z2mBridgeOnline = true;
+      filterPlatform.z2mBridgeInfo = {} as BridgeInfo;
+      filterPlatform.z2mBridgeDevices = [contactSensor, light, plug, dualSwitch, siren, coordinator];
+      filterPlatform.z2mBridgeGroups = [group, emptyGroup];
+      vi.spyOn(filterPlatform, 'setSelectDevice').mockImplementation(selectDevice);
+      vi.spyOn(ZigbeeDevice, 'create').mockImplementation(createDevice);
+      vi.spyOn(ZigbeeGroup, 'create').mockImplementation(createGroup);
+    });
+
+    afterEach(async () => {
+      vi.mocked(ZigbeeDevice.create).mockRestore();
+      vi.mocked(ZigbeeGroup.create).mockRestore();
+      await filterPlatform.onShutdown();
+    });
+
+    it('should expose every device and group with no filter', async () => {
+      await filterPlatform.onStart();
+      expect(selectDevice.mock.calls.map(([, name]) => name)).toEqual(['Contact sensor', 'Light', 'Plug', 'Dual switch', 'Siren', 'Coordinator', 'Lights', 'Empty group']);
+      expect(createDevice.mock.calls.map(([, device]) => device.friendly_name)).toEqual(['Contact sensor', 'Light', 'Plug', 'Dual switch', 'Siren', 'Coordinator']);
+      expect(createGroup.mock.calls.map(([, group]) => group.friendly_name)).toEqual(['Lights', 'Empty group']);
+    });
+
+    it.each([
+      ['its name', 'state', dualSwitch],
+      ['its property', 'state_l1', dualSwitch],
+      ['the name of an expose with features', 'warning', siren],
+      ['its exact name, never a longer one', 'power', plug],
+    ] as const)('should match a feature by %s', async (_rule, feature, device) => {
+      filterPlatform.config.filterByFeature = [feature];
+      await filterPlatform.onStart();
+      expect(selectDevice.mock.calls.map(([, name]) => name)).toEqual([device.friendly_name]);
+      expect(createDevice).toHaveBeenCalledExactlyOnceWith(filterPlatform, device);
+      expect(createGroup).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a feature shorter than the listed name', 'power_l1'],
+      ['the type of an expose', 'light'],
+    ])('should not match %s', async (_rule, feature) => {
+      filterPlatform.config.filterByFeature = [feature];
+      await filterPlatform.onStart();
+      expect(selectDevice).not.toHaveBeenCalled();
+      expect(createDevice).not.toHaveBeenCalled();
+      expect(createGroup).not.toHaveBeenCalled();
+    });
+
+    it('should need only one listed feature', async () => {
+      filterPlatform.config.filterByFeature = ['contact', 'occupancy'];
+      await filterPlatform.onStart();
+      expect(selectDevice.mock.calls.map(([, name]) => name)).toEqual(['Contact sensor']);
+      expect(createDevice).toHaveBeenCalledExactlyOnceWith(filterPlatform, contactSensor);
+    });
+
+    it('should never match the Coordinator', async () => {
+      filterPlatform.config.filterByFeature = ['contact'];
+      await filterPlatform.onStart();
+      expect(selectDevice.mock.calls.map(([, name]) => name)).toEqual(['Contact sensor']);
+      expect(createDevice).toHaveBeenCalledExactlyOnceWith(filterPlatform, contactSensor);
+    });
+
+    it('should skip a blacklisted device that passes the filter', async () => {
+      filterPlatform.config.filterByFeature = ['contact'];
+      filterPlatform.config.blackList = ['Contact sensor'];
+      await filterPlatform.onStart();
+      expect(selectDevice.mock.calls.map(([, name]) => name)).toEqual(['Contact sensor']);
+      expect(createDevice).not.toHaveBeenCalled();
+    });
+
+    it('should not let a whiteList entry bring back a filtered-out device or group', async () => {
+      filterPlatform.config.filterByFeature = ['contact'];
+      filterPlatform.config.whiteList = ['0x01', '0x03', 'group-7'];
+      await filterPlatform.onStart();
+      expect(selectDevice.mock.calls.map(([, name]) => name)).toEqual(['Contact sensor']);
+      expect(createDevice).toHaveBeenCalledExactlyOnceWith(filterPlatform, contactSensor);
+      expect(createGroup).not.toHaveBeenCalled();
+    });
+
+    it('should expose a group with a member that has a listed feature', async () => {
+      filterPlatform.config.filterByFeature = ['brightness'];
+      await filterPlatform.onStart();
+      expect(selectDevice.mock.calls.map(([, name]) => name)).toEqual(['Light', 'Lights']);
+      expect(createGroup).toHaveBeenCalledExactlyOnceWith(filterPlatform, group);
+    });
+
+    it('should expose a group when only one of its members has a listed feature', async () => {
+      const mixedGroup: BridgeGroup = {
+        id: 9,
+        friendly_name: 'Mixed group',
+        description: '',
+        members: [
+          { ieee_address: contactSensor.ieee_address, endpoint: 1 },
+          { ieee_address: plug.ieee_address, endpoint: 1 },
+        ],
+        scenes: [],
+      };
+      filterPlatform.z2mBridgeGroups = [mixedGroup];
+      filterPlatform.config.filterByFeature = ['contact'];
+      await filterPlatform.onStart();
+      expect(selectDevice.mock.calls.map(([, name]) => name)).toEqual(['Contact sensor', 'Mixed group']);
+      expect(createGroup).toHaveBeenCalledExactlyOnceWith(filterPlatform, mixedGroup);
+    });
+
+    it('should skip a group whose members have no feature in the filterByFeature', async () => {
+      filterPlatform.config.filterByFeature = ['contact'];
+      await filterPlatform.onStart();
+      expect(selectDevice.mock.calls.map(([, name]) => name)).toEqual(['Contact sensor']);
+      expect(createGroup).not.toHaveBeenCalled();
+      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.INFO, expect.stringMatching(/Lights.* has no member with a feature in filterByFeature/));
+    });
+
+    it('should skip an empty group while a filter is set', async () => {
+      filterPlatform.config.filterByFeature = ['brightness'];
+      await filterPlatform.onStart();
+      expect(selectDevice.mock.calls.map(([, name]) => name)).not.toContain('Empty group');
+      expect(createGroup).not.toHaveBeenCalledWith(filterPlatform, emptyGroup);
+    });
+
+    it('should skip a group when z2mBridgeDevices is undefined while a filter is set', async () => {
+      filterPlatform.z2mBridgeDevices = undefined;
+      filterPlatform.config.filterByFeature = ['brightness'];
+      const result = await filterPlatform.registerZigbeeGroup(group);
+      expect(result).toBeUndefined();
+      expect(selectDevice).not.toHaveBeenCalled();
+      expect(createGroup).not.toHaveBeenCalled();
+      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.INFO, expect.stringMatching(/Lights.* has no member with a feature in filterByFeature/));
+    });
+
+    it('should register a paired device with a feature in the filterByFeature', async () => {
+      filterPlatform.config.filterByFeature = ['contact'];
+      filterPlatform.z2m.emit('device_interview', contactSensor.friendly_name, contactSensor.ieee_address, 'successful', true);
+      await flushAsync(undefined, undefined, 0);
+      expect(createDevice).toHaveBeenCalledExactlyOnceWith(filterPlatform, contactSensor);
+    });
+
+    it('should skip a paired device without a feature in the filterByFeature', async () => {
+      filterPlatform.config.filterByFeature = ['occupancy'];
+      filterPlatform.z2m.emit('device_interview', contactSensor.friendly_name, contactSensor.ieee_address, 'successful', true);
+      await flushAsync(undefined, undefined, 0);
+      expect(selectDevice).not.toHaveBeenCalled();
+      expect(createDevice).not.toHaveBeenCalled();
+      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.INFO, expect.stringMatching(/Contact sensor.* has no feature in filterByFeature/));
+    });
+
+    it('should log the filterByFeature when it is set', async () => {
+      filterPlatform.config.filterByFeature = ['contact', 'power'];
+      await filterPlatform.onStart();
+      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.NOTICE, expect.stringMatching(/Filtering by feature: .*contact, power/));
+    });
+
+    it('should not log the filterByFeature when it is empty', async () => {
+      await filterPlatform.onStart();
+      expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.NOTICE, expect.stringContaining('Filtering by feature'));
+    });
+
+    it('should warn about each feature in the filterByFeature that no device has', async () => {
+      filterPlatform.config.filterByFeature = ['contact', 'temprature'];
+      await filterPlatform.onStart();
+      expect(loggerLogSpy).toHaveBeenCalledWith(LogLevel.WARN, 'Feature "temprature" set in filterByFeature not found on any device. Check the feature name.');
+      expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.WARN, expect.stringContaining('Feature "contact"'));
+    });
+
+    it('should not warn when every feature in the filterByFeature is on a device', async () => {
+      filterPlatform.config.filterByFeature = ['contact', 'power'];
+      await filterPlatform.onStart();
+      expect(loggerLogSpy).not.toHaveBeenCalledWith(LogLevel.WARN, expect.stringContaining('set in filterByFeature not found'));
+    });
+
+    it('should show the filterByFeature and each feature no device has in the frontend', async () => {
+      const snackbarSpy = vi.spyOn(filterPlatform, 'wssSendSnackbarMessage').mockImplementation(() => {});
+      filterPlatform.config.filterByFeature = ['contact', 'temprature'];
+      await filterPlatform.onConfigure();
+      expect(snackbarSpy).toHaveBeenCalledTimes(2);
+      expect(snackbarSpy).toHaveBeenCalledWith('Zigbee2MQTT: filtering by feature "contact, temprature"', 60, 'success');
+      expect(snackbarSpy).toHaveBeenCalledWith('Zigbee2MQTT: feature "temprature" set in filterByFeature not found on any device. Check the feature name.', 0, 'warning');
+    });
+
+    it('should not show the filterByFeature in the frontend when it is empty', async () => {
+      const snackbarSpy = vi.spyOn(filterPlatform, 'wssSendSnackbarMessage').mockImplementation(() => {});
+      await filterPlatform.onConfigure();
+      expect(snackbarSpy).not.toHaveBeenCalled();
+    });
+
+    it('should warn in the frontend about all filterByFeature entries when z2mBridgeDevices is undefined', async () => {
+      const snackbarSpy = vi.spyOn(filterPlatform, 'wssSendSnackbarMessage').mockImplementation(() => {});
+      filterPlatform.z2mBridgeDevices = undefined;
+      filterPlatform.config.filterByFeature = ['contact'];
+      await filterPlatform.onConfigure();
+      expect(snackbarSpy).toHaveBeenCalledTimes(2);
+      expect(snackbarSpy).toHaveBeenCalledWith('Zigbee2MQTT: filtering by feature "contact"', 60, 'success');
+      expect(snackbarSpy).toHaveBeenCalledWith('Zigbee2MQTT: feature "contact" set in filterByFeature not found on any device. Check the feature name.', 0, 'warning');
+    });
   });
 
   it('should call onChangeLoggerLevel', async () => {

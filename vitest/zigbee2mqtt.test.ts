@@ -123,8 +123,7 @@ describe('TestZigbee2MQTT', () => {
 
     // @ts-expect-error private method access for test
     z.writeBufferJSON('ok', Buffer.from(JSON.stringify({ ok: true })));
-    await wait(50);
-    expect(JSON.parse(fs.readFileSync(path.join(dataPath, 'ok.json'), 'utf-8'))).toEqual({ ok: true });
+    await vi.waitFor(() => expect(JSON.parse(fs.readFileSync(path.join(dataPath, 'ok.json'), 'utf-8'))).toEqual({ ok: true }));
 
     const fileDataPath = path.join(HOMEDIR, 'z2m-buffer-json-file');
     fs.writeFileSync(fileDataPath, 'not a directory');
@@ -229,7 +228,7 @@ describe('TestZigbee2MQTT', () => {
 
     const info = {
       permit_join: true,
-      permit_join_timeout: 60,
+      permit_join_end: 60,
       version: '1.2.3',
       config: { availability: true, advanced: { output: 'json', legacy_api: false, legacy_availability_payload: false } },
     };
@@ -306,7 +305,7 @@ describe('TestZigbee2MQTT', () => {
 
     // Permit join
     // @ts-expect-error private method access for test
-    z2m.messageHandler('zigbee2mqtt/bridge/response/permit_join', Buffer.from(JSON.stringify({ status: 'ok', data: { time: 30, value: true } })));
+    z2m.messageHandler('zigbee2mqtt/bridge/response/permit_join', Buffer.from(JSON.stringify({ status: 'ok', data: { time: 30 } })));
     // Device rename
     // @ts-expect-error private method access for test
     z2m.messageHandler('zigbee2mqtt/bridge/response/device/rename', Buffer.from(JSON.stringify({ status: 'ok', data: { from: '0xabc', to: 'LampX' } })));
@@ -661,7 +660,7 @@ describe('TestZigbee2MQTT', () => {
   test('bridge/info advanced warnings and errors are logged', async () => {
     const info = {
       permit_join: false,
-      permit_join_timeout: 0,
+      permit_join_end: 0,
       version: '9.9.9',
       config: { availability: true, advanced: { output: 'attribute', legacy_api: true, legacy_availability_payload: true } },
     };
@@ -1015,9 +1014,46 @@ describe('Zigbee2MQTT message edge cases', () => {
     const permitJoin = vi.fn();
     client.on('permit_join', permitJoin);
 
-    dispatch('bridge/response/permit_join', { data: { device: 'Coordinator', time: 60, value: true }, status: 'ok' });
+    dispatch('bridge/response/permit_join', { data: { device: 'Coordinator', time: 60 }, status: 'ok' });
 
     expect(permitJoin).toHaveBeenCalledExactlyOnceWith('Coordinator', 60, true);
+  });
+
+  test('should emit permit_join for Zigbee2MQTT 2.x responses without data.value and ignore error responses', () => {
+    const permitJoin = vi.fn();
+    client.on('permit_join', permitJoin);
+
+    dispatch('bridge/response/permit_join', { data: { time: 254 }, status: 'ok' });
+    expect(permitJoin).toHaveBeenLastCalledWith(undefined, 254, true);
+
+    dispatch('bridge/response/permit_join', { data: { time: 0 }, status: 'ok' });
+    expect(permitJoin).toHaveBeenLastCalledWith(undefined, 0, false);
+
+    dispatch('bridge/response/permit_join', { data: { device: 'Coordinator', time: 254 }, status: 'ok' });
+    expect(permitJoin).toHaveBeenLastCalledWith('Coordinator', 254, true);
+
+    permitJoin.mockClear();
+    dispatch('bridge/response/permit_join', { data: {}, error: 'Invalid payload', status: 'error' });
+    dispatch('bridge/response/permit_join', { status: 'error' });
+    expect(permitJoin).not.toHaveBeenCalled();
+  });
+
+  test('should read permit_join_end and default to 0 when permit_join_end is absent in bridge/info', () => {
+    const baseInfo = {
+      version: '2.0.0',
+      zigbee_herdsman: { version: '3.0.0' },
+      zigbee_herdsman_converters: { version: '21.0.0' },
+      permit_join: true,
+      config: { advanced: { output: 'json', legacy_api: false, legacy_availability_payload: false } },
+    };
+
+    dispatch('bridge/info', { ...baseInfo, permit_join_end: 1700000254 });
+    // @ts-expect-error private property access for test
+    expect(client.z2mPermitJoinEnd).toBe(1700000254);
+
+    dispatch('bridge/info', { ...baseInfo, permit_join: false });
+    // @ts-expect-error private property access for test
+    expect(client.z2mPermitJoinEnd).toBe(0);
   });
 
   test('should ignore unknown bridge events', () => {

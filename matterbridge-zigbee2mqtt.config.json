@@ -16,6 +16,7 @@
   "zigbeeFrontend": "http://localhost:8080",
   "whiteList": [],
   "blackList": [],
+  "filterByFeature": [],
   "switchList": [],
   "lightList": [],
   "outletList": [],

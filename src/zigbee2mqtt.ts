@@ -3,7 +3,7 @@
  * @description This file contains the class Zigbee2MQTT and all the interfaces to communicate with zigbee2MQTT.
  * @author Luca Liguori
  * @created 2023-06-30
- * @version 3.1.0
+ * @version 3.1.1
  * @license Apache-2.0
  *
  * Copyright 2023, 2024, 2025, 2026, 2027 Luca Liguori.
@@ -50,6 +50,7 @@ export class Zigbee2MQTT extends EventEmitter {
   public mqttPassword: string | undefined;
   private mqttClient: MqttClient | undefined;
   private mqttIsConnected = false;
+  // oxlint-disable-next-line no-unused-private-class-members
   private mqttIsReconnecting = false;
   private mqttIsEnding = false;
   private mqttDataPath = '';
@@ -61,7 +62,7 @@ export class Zigbee2MQTT extends EventEmitter {
   private z2mIsAvailabilityEnabled: boolean;
   private z2mIsOnline: boolean;
   private z2mPermitJoin: boolean;
-  private z2mPermitJoinTimeout: number;
+  private z2mPermitJoinEnd: number;
   private z2mVersion: string;
   public z2mBridge?: BridgeInfo;
   public z2mDevices: BridgeDevice[];
@@ -195,7 +196,7 @@ export class Zigbee2MQTT extends EventEmitter {
     this.z2mIsAvailabilityEnabled = false;
     this.z2mIsOnline = false;
     this.z2mPermitJoin = false;
-    this.z2mPermitJoinTimeout = 0;
+    this.z2mPermitJoinEnd = 0;
     this.z2mVersion = '';
     this.z2mBridge = undefined;
     this.z2mDevices = [];
@@ -611,12 +612,12 @@ export class Zigbee2MQTT extends EventEmitter {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion
       this.z2mBridge = this.tryJsonParse(payload.toString()) as BridgeInfo;
       this.z2mPermitJoin = this.z2mBridge.permit_join;
-      this.z2mPermitJoinTimeout = this.z2mBridge.permit_join_timeout;
+      this.z2mPermitJoinEnd = this.z2mBridge.permit_join_end ?? 0;
       this.z2mVersion = this.z2mBridge.version;
       this.z2mIsAvailabilityEnabled = this.z2mBridge.config.availability !== undefined;
       this.log.debug(`Message bridge/info availability => ${this.z2mIsAvailabilityEnabled}`);
       this.log.debug(`Message bridge/info version => ${this.z2mVersion}`);
-      this.log.debug(`Message bridge/info permit_join => ${this.z2mPermitJoin} timeout => ${this.z2mPermitJoinTimeout}`);
+      this.log.debug(`Message bridge/info permit_join => ${this.z2mPermitJoin} end => ${this.z2mPermitJoinEnd}`);
       this.log.debug(`Message bridge/info advanced.output => ${this.z2mBridge.config.advanced.output}`);
       this.log.debug(`Message bridge/info advanced.legacy_api => ${this.z2mBridge.config.advanced.legacy_api}`);
       this.log.debug(`Message bridge/info advanced.legacy_availability_payload => ${this.z2mBridge.config.advanced.legacy_availability_payload}`);
@@ -1138,17 +1139,18 @@ export class Zigbee2MQTT extends EventEmitter {
   private handleResponsePermitJoin(payload: Buffer): void {
     /*
     {
-      data: { device?: 'Coordinator', time: 254, value: true },
+      data: { device?: 'Coordinator', time: 254 },
       status: 'ok',
       transaction: 'adeis-5'
     }
     */
     const json = this.tryJsonParse(payload.toString());
+    const data = json.data ?? {};
+    const status = typeof data.time === 'number' && data.time > 0;
     // oxlint-disable-next-line typescript/prefer-nullish-coalescing
-    this.log.debug(`handleResponsePermitJoin() device: ${json.data.device ? json.data.device : 'All'} time: ${json.data.time} value: ${json.data.value} status: ${json.status}`);
-    // v8 ignore else
+    this.log.debug(`handleResponsePermitJoin() device: ${data.device ? data.device : 'All'} time: ${data.time} status: ${json.status}`);
     if (json.status === 'ok') {
-      this.emit('permit_join', json.data.device, json.data.time, json.data.value);
+      this.emit('permit_join', data.device, data.time, status);
     }
   }
 

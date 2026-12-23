@@ -3,7 +3,7 @@
  * @description This file contains the class ZigbeePlatform.
  * @author Luca Liguori
  * @created 2023-12-29
- * @version 3.2.0
+ * @version 3.3.1
  * @license Apache-2.0
  *
  * Copyright 2023, 2024, 2025, 2026, 2027 Luca Liguori.
@@ -28,7 +28,9 @@ import { type AnsiLogger, CYAN, db, debugStringify, dn, er, gn, type LogLevel, n
 import { BridgedDeviceBasicInformation, DoorLock } from 'matterbridge/matter/clusters';
 import { fireAndForget, getErrorMessage, isValidNumber, isValidString, waiter } from 'matterbridge/utils';
 
-import { ZigbeeDevice, type ZigbeeEntity, ZigbeeGroup } from './entity.js';
+import { ZigbeeDevice } from './device.js';
+import type { ZigbeeEntity } from './entity.js';
+import { ZigbeeGroup } from './group.js';
 import type { Payload } from './payloadTypes.js';
 import { Zigbee2MQTT } from './zigbee2mqtt.js';
 import type { BridgeDevice, BridgeGroup, BridgeInfo } from './zigbee2mqttTypes.js';
@@ -50,6 +52,7 @@ export type ZigbeePlatformConfig = BasePlatformConfig & {
   zigbeeFrontend: string;
   whiteList: string[];
   blackList: string[];
+  filterByFeature: string[];
   switchList: string[];
   lightList: string[];
   outletList: string[];
@@ -122,9 +125,9 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
     super(matterbridge, log, config);
 
     // Verify that Matterbridge is the correct version
-    if (typeof this.verifyMatterbridgeVersion !== 'function' || !this.verifyMatterbridgeVersion('3.11.2')) {
+    if (typeof this.verifyMatterbridgeVersion !== 'function' || !this.verifyMatterbridgeVersion('3.11.8')) {
       throw new Error(
-        `This plugin requires Matterbridge version >= "3.11.2". Please update Matterbridge from ${this.matterbridge.matterbridgeVersion} to the latest version in the frontend.`,
+        `This plugin requires Matterbridge version >= "3.11.8". Please update Matterbridge from ${this.matterbridge.matterbridgeVersion} to the latest version in the frontend.`,
       );
     }
 
@@ -170,6 +173,7 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
         return false;
       });
     }
+    config.filterByFeature ??= [];
     config.featureBlackList ??= [];
     config.deviceFeatureBlackList ??= {};
     config.postfix ??= '';
@@ -244,6 +248,7 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
     this.z2m.on('bridge-info', (bridgeInfo: BridgeInfo) => {
       /* v8 ignore next */
       if (bridgeInfo === null || bridgeInfo === undefined) return;
+      const previousPermitJoin = this.z2mBridgeInfo?.permit_join;
       this.z2mBridgeInfo = bridgeInfo;
       this.log.info(
         `zigbee2MQTT version ${this.z2mBridgeInfo.version} zh version ${this.z2mBridgeInfo.zigbee_herdsman.version} zhc version ${this.z2mBridgeInfo.zigbee_herdsman_converters.version}`,
@@ -254,6 +259,13 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
       if (this.z2mBridgeInfo.config.advanced.legacy_availability_payload)
         this.log.info(`zigbee2MQTT advanced.legacy_availability_payload is ${this.z2mBridgeInfo.config.advanced.legacy_availability_payload}`);
       if (this.z2mBridgeInfo.config.frontend?.package) this.log.info(`zigbee2MQTT frontend.package is ${this.z2mBridgeInfo.config.frontend?.package}`);
+      if (previousPermitJoin === true && !bridgeInfo.permit_join) {
+        for (const entity of this.zigbeeEntities) {
+          if (entity.isRouter && entity.bridgedDevice?.getAttribute(DoorLock, 'lockState') === DoorLock.LockState.Unlocked) {
+            this.z2m.emit('permit_join', entity.bridgedDevice.deviceName, 0, false);
+          }
+        }
+      }
     });
 
     this.z2m.on('bridge-devices', (devices: BridgeDevice[]) => {
@@ -545,9 +557,14 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
     }
 
     if (!this.z2mDevicesRegistered && this.z2mBridgeDevices) {
+      const { filterByFeature } = this.config;
       this.log.info(`Registering ${this.z2mBridgeDevices.length} devices`);
+      if (filterByFeature.length > 0) this.log.notice(`Filtering by feature: ${CYAN}${filterByFeature.join(', ')}${nf}`);
       for (const device of this.z2mBridgeDevices) {
         await this.registerZigbeeDevice(device);
+      }
+      for (const feature of this.getUnmatchedFeatures(this.z2mBridgeDevices)) {
+        this.log.warn(`Feature "${feature}" set in filterByFeature not found on any device. Check the feature name.`);
       }
       this.z2mDevicesRegistered = true;
     }
@@ -611,6 +628,12 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
         this.z2m.emit('MESSAGE-' + entity, payload);
       }
     }, this.availabilityTimeoutMs).unref();
+
+    const { filterByFeature } = this.config;
+    if (filterByFeature.length > 0) this.wssSendSnackbarMessage(`Zigbee2MQTT: filtering by feature "${filterByFeature.join(', ')}"`, 60, 'success');
+    for (const feature of this.getUnmatchedFeatures(this.z2mBridgeDevices ?? [])) {
+      this.wssSendSnackbarMessage(`Zigbee2MQTT: feature "${feature}" set in filterByFeature not found on any device. Check the feature name.`, 0, 'warning');
+    }
 
     this.log.info(`Platform ${this.config.name} configured successfully`);
   }
@@ -692,6 +715,10 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
   }
 
   private async registerZigbeeDevice(device: BridgeDevice): Promise<ZigbeeDevice | undefined> {
+    if (!this.satisfiesFeatureFilter(this.getDeviceFeatures(device))) {
+      this.log.info(`Device ${CYAN}${device.friendly_name}${nf} has no feature in filterByFeature "${CYAN}${this.config.filterByFeature.join(', ')}${nf}". Skipping...`);
+      return undefined;
+    }
     this.setSelectDevice(device.ieee_address, device.friendly_name, undefined, 'wifi');
     if (!this.validateDevice([device.friendly_name, device.ieee_address], true)) {
       return undefined;
@@ -714,6 +741,12 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
   }
 
   public async registerZigbeeGroup(group: BridgeGroup): Promise<ZigbeeGroup | undefined> {
+    if (!this.satisfiesFeatureFilter(this.getGroupFeatures(group))) {
+      this.log.info(
+        `Group ${CYAN}${group.friendly_name}${nf} has no member with a feature in filterByFeature "${CYAN}${this.config.filterByFeature.join(', ')}${nf}". Skipping...`,
+      );
+      return undefined;
+    }
     this.setSelectDevice(`group-${group.id}`, group.friendly_name, undefined, 'wifi');
     if (!this.validateDevice([group.friendly_name, `group-${group.id}`], true)) {
       return undefined;
@@ -733,6 +766,32 @@ export class ZigbeePlatform extends MatterbridgeDynamicPlatform {
       this.log.error(`Error registering group ${gn}${group.friendly_name}${er} ID: ${group.id}: ${getErrorMessage(error)}`);
     }
     return matterGroup;
+  }
+
+  private satisfiesFeatureFilter(features: string[]): boolean {
+    const { filterByFeature } = this.config;
+    if (filterByFeature.length === 0) return true;
+    return features.some((feature) => filterByFeature.includes(feature));
+  }
+
+  private getGroupFeatures(group: BridgeGroup): string[] {
+    const members = this.z2mBridgeDevices?.filter((device) => group.members.some((member) => member.ieee_address === device.ieee_address)) ?? [];
+    return members.flatMap((device) => this.getDeviceFeatures(device));
+  }
+
+  private getDeviceFeatures(device: BridgeDevice): string[] {
+    const features: string[] = [];
+    for (const expose of device.definition?.exposes ?? []) {
+      for (const { name, property } of [expose, ...(expose.features ?? [])]) {
+        if (name) features.push(name);
+        if (property) features.push(property);
+      }
+    }
+    return features;
+  }
+
+  private getUnmatchedFeatures(devices: BridgeDevice[]): string[] {
+    return this.config.filterByFeature.filter((feature) => !devices.some((device) => this.getDeviceFeatures(device).includes(feature)));
   }
 
   private async unregisterZigbeeEntity(friendly_name: string): Promise<void> {
