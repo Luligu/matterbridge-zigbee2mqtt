@@ -54,19 +54,26 @@ If you like this project and find it useful, please consider giving it a star on
 - [test]: Cover Matter command forwarding, child endpoint routing, and publish cache behavior.
 - [zigbeeEntity]: Split device, group, and mapping implementations into dedicated modules (`src/device.ts`, `src/group.ts`, `src/mapping.ts`).
 - [zigbeeEntity]: Split the Matter command listeners by cluster (`src/identifyCommands.ts`, `src/onOffCommands.ts`, `src/levelControlCommands.ts`, `src/colorControlCommands.ts`), each with its own test file, and keep the shared helpers in `src/commands.ts`.
-- [scripts]: Update `scripts/badges.mjs` to v.1.0.1: write the badge to `npm-<package name>.json` in the gist, so the script works unchanged in every repository (here `npm-matterbridge-zigbee2mqtt.json`), and document in its header the steps to switch on the badge in a repository.
+- [scripts]: Update `scripts/badges.mjs` to v.1.0.2.
 - [workflows]: Skip `.github/workflows/badges.yml` instead of failing when the `GIST_ID` variable or the `GIST_TOKEN` secret is not set.
 - [package]: Remove `automator.workflow`, so the build, codecov and publish workflows clone the matterbridge `main` branch.
 - [package]: Upgrade package.
 - [agents]: Update `AGENTS.md` to v.1.0.16.
-- [package]: Bump `mqtt` to v.5.17.0.
-- [package]: Bump `oxfmt` to v.0.82.0.
-- [package]: Bump `oxlint` to v.1.97.0.
+- [package]: Bump `mqtt` to v.5.18.1.
+- [package]: Bump `oxfmt` to v.0.84.0.
+- [package]: Bump `oxlint` to v.1.99.0.
 - [package]: Bump `@types/node` to v.26.6.12.
 - [agents]: Update `.agents/README.md` to v.1.0.8.
 - [agents]: Update `.agents/rules/chip-tests.instructions.md`, `.claude/rules/chip-tests/chip-tests.instructions.md` and `.github/instructions/chip-tests/chip-tests.instructions.md` to v.1.0.2.
 - [config]: Update `SHARED-AGENTS.md` to v.1.0.2.
-- [vscode]: Update `.vscode/settings.json` to v.1.0.22.
+- [vscode]: Update `.vscode/settings.json` to v.1.0.23.
+- [package]: Bump `oxlint-tsgolint` to v.7.1.2000.
+- [package]: Bump `typescript` to v.7.1.2.
+- [agents]: Update `.agents/rules/testing.instructions.md`, `.claude/rules/testing/testing.instructions.md` and `.github/instructions/testing/testing.instructions.md` to v.1.0.9.
+- [agents]: Update `.claude/settings.json` to v.1.0.13.
+- [codex]: Update `.codex/config.toml` to v.1.0.10.
+- [styleguide]: Update `STYLEGUIDE.md` to v.1.2.0.
+- [config]: Update `src/zigbee2mqtt.ts`.
 
 ### Fixed
 

@@ -50,6 +50,7 @@ export class Zigbee2MQTT extends EventEmitter {
   public mqttPassword: string | undefined;
   private mqttClient: MqttClient | undefined;
   private mqttIsConnected = false;
+  // oxlint-disable-next-line no-unused-private-class-members
   private mqttIsReconnecting = false;
   private mqttIsEnding = false;
   private mqttDataPath = '';
