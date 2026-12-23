@@ -210,7 +210,11 @@ export class PublishCache {
       endpoint.hasAttributeServer(ColorControl.id, 'currentX') &&
       endpoint.hasAttributeServer(ColorControl.id, 'currentY') &&
       endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.CurrentXAndCurrentY
-        ? [endpoint.getAttribute(ColorControl.id, 'currentX') / 65535, endpoint.getAttribute(ColorControl.id, 'currentY') / 65535]
+        ? [
+            // Matter 1.6.1 Application Cluster § 3.2.7.5 and § 3.2.7.6: x = CurrentX / 65536 and y = CurrentY / 65536. Rounded like the color commands.
+            Math.round((endpoint.getAttribute(ColorControl.id, 'currentX') / 65536) * 10000) / 10000,
+            Math.round((endpoint.getAttribute(ColorControl.id, 'currentY') / 65536) * 10000) / 10000,
+          ]
         : undefined;
     if (isValidArray(xy_color, 2)) this.cachePayload['color' + (postfix ?? '')] = { x: xy_color[0], y: xy_color[1] };
     const lookupColorMode = [

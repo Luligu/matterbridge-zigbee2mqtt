@@ -23,7 +23,7 @@ export interface CommandOptions {
   child?: boolean;
   /** The attribute values of the endpoint, for every cluster. */
   attributes?: Record<string, number | boolean | null>;
-  /** The pending attribute values of the command transaction, read through the agent of the command context. They default to the attributes. */
+  /** The pending attribute values of the command transaction, passed to the listener. They default to the attributes. */
   pending?: Record<string, number | boolean | null>;
   /** The attributes the endpoint has a server for. */
   attributeServers?: readonly string[];
@@ -94,7 +94,6 @@ function createFixture(options: CommandOptions): CommandFixture {
     maybeNumber: 3,
     log: { debug: vi.fn<AnsiLogger['debug']>() },
     getAttribute: (_cluster: unknown, attribute: string) => options.attributes?.[attribute],
-    agentFor: (): { get: () => { state: Record<string, number | boolean | null> } } => ({ get: () => ({ state: options.pending ?? options.attributes ?? {} }) }),
     hasAttributeServer: (_cluster: unknown, attribute: string) => options.attributeServers?.includes(attribute) ?? false,
     subscribeCommand,
   } as unknown as MatterbridgeEndpoint;
@@ -113,7 +112,8 @@ function createFixture(options: CommandOptions): CommandFixture {
  */
 export function runCommand(listener: (entity: ZigbeeEntity, data: never) => void, cluster: string, command: string, request: unknown, options: CommandOptions = {}): CommandResult {
   const fixture = createFixture(options);
-  listener(fixture.entity, { cluster, command, endpoint: fixture.endpoint, request } as never);
+  const attributes = options.pending ?? options.attributes ?? {};
+  listener(fixture.entity, { cluster, command, endpoint: fixture.endpoint, request, attributes } as never);
   return fixture;
 }
 
@@ -135,7 +135,7 @@ export function runSubscribedCommands(
   const fixture = createFixture(options);
   subscribe(fixture.entity, fixture.endpoint);
   for (const [, command, listener] of fixture.subscribeCommand.mock.calls) {
-    listener({ cluster, command, endpoint: fixture.endpoint, request });
+    listener({ cluster, command, endpoint: fixture.endpoint, request, attributes: options.pending ?? options.attributes ?? {} });
   }
   return {
     subscribed: fixture.subscribeCommand.mock.calls.map(([subscribedCluster, command]) => [subscribedCluster, command]),

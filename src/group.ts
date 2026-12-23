@@ -312,6 +312,7 @@ export class ZigbeeGroup extends ZigbeeEntity {
               zigbeeGroup.publishCommand('SystemMode', group.friendly_name, { system_mode: 'cool' });
             }
             zigbeeGroup.publishCache.noUpdate = true;
+            clearTimeout(zigbeeGroup.thermostatTimeout);
             zigbeeGroup.thermostatTimeout = setTimeout(() => {
               zigbeeGroup.publishCache.noUpdate = false;
             }, zigbeeGroup.thermostatTimeoutTime).unref();
@@ -326,9 +327,10 @@ export class ZigbeeGroup extends ZigbeeEntity {
           if (oldValue !== newValue && context.fabric !== undefined) {
             zigbeeGroup.bridgedDevice?.log.info(`Thermostat occupiedHeatingSetpoint changed from ${oldValue / 100} to ${newValue / 100}`);
             zigbeeGroup.bridgedDevice?.log.info(`Setting thermostat occupiedHeatingSetpoint to ${newValue / 100}`);
-            zigbeeGroup.publishCommand('CurrentHeatingSetpoint', group.friendly_name, { current_heating_setpoint: Math.round(newValue / 100) });
-            zigbeeGroup.publishCommand('OccupiedHeatingSetpoint', group.friendly_name, { occupied_heating_setpoint: Math.round(newValue / 100) });
+            zigbeeGroup.publishCommand('CurrentHeatingSetpoint', group.friendly_name, { current_heating_setpoint: newValue / 100 });
+            zigbeeGroup.publishCommand('OccupiedHeatingSetpoint', group.friendly_name, { occupied_heating_setpoint: newValue / 100 });
             zigbeeGroup.publishCache.noUpdate = true;
+            clearTimeout(zigbeeGroup.thermostatTimeout);
             zigbeeGroup.thermostatTimeout = setTimeout(() => {
               zigbeeGroup.publishCache.noUpdate = false;
             }, zigbeeGroup.thermostatTimeoutTime).unref();
@@ -343,9 +345,10 @@ export class ZigbeeGroup extends ZigbeeEntity {
           if (oldValue !== newValue && context.fabric !== undefined) {
             zigbeeGroup.bridgedDevice?.log.info(`Thermostat occupiedCoolingSetpoint changed from ${oldValue / 100} to ${newValue / 100}`);
             zigbeeGroup.bridgedDevice?.log.info(`Setting thermostat occupiedCoolingSetpoint to ${newValue / 100}`);
-            zigbeeGroup.publishCommand('CurrentCoolingSetpoint', group.friendly_name, { current_heating_setpoint: Math.round(newValue / 100) });
-            zigbeeGroup.publishCommand('OccupiedCoolingSetpoint', group.friendly_name, { occupied_cooling_setpoint: Math.round(newValue / 100) });
+            zigbeeGroup.publishCommand('CurrentCoolingSetpoint', group.friendly_name, { current_heating_setpoint: newValue / 100 });
+            zigbeeGroup.publishCommand('OccupiedCoolingSetpoint', group.friendly_name, { occupied_cooling_setpoint: newValue / 100 });
             zigbeeGroup.publishCache.noUpdate = true;
+            clearTimeout(zigbeeGroup.thermostatTimeout);
             zigbeeGroup.thermostatTimeout = setTimeout(() => {
               zigbeeGroup.publishCache.noUpdate = false;
             }, zigbeeGroup.thermostatTimeoutTime).unref();

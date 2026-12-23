@@ -90,6 +90,20 @@ export class ZigbeeDevice extends ZigbeeEntity {
   }
 
   /**
+   * Convert a Matter setpoint to the Zigbee2MQTT value of a setpoint property
+   *
+   * @param {string} property - The Zigbee2MQTT setpoint property.
+   * @param {number} setpoint - The Matter setpoint in hundredths of a degree Celsius.
+   * @returns {number} The setpoint in degrees Celsius, rounded to the value_step of the property, or exact when the property has none.
+   */
+  private toZigbeeSetpoint(property: string, setpoint: number): number {
+    // Round in hundredths of a degree to avoid floating point residues such as 21.300000000000001.
+    // Without a value_step the step is NaN and the setpoint is not rounded.
+    const step = Math.round(Number(this.propertyMap.get(property)?.value_step) * 100);
+    return step > 0 ? (Math.round(setpoint / step) * step) / 100 : setpoint / 100;
+  }
+
+  /**
    * Creates a new ZigbeeDevice instance.
    *
    * @param {ZigbeePlatform} platform - The Zigbee platform instance.
@@ -168,6 +182,7 @@ export class ZigbeeDevice extends ZigbeeEntity {
     const units: string[] = [];
     const value_mins: number[] = [];
     const value_maxs: number[] = [];
+    const value_steps: number[] = [];
     const values: string[] = [];
     device.definition?.exposes.forEach((expose) => {
       if (expose.features) {
@@ -185,6 +200,7 @@ export class ZigbeeDevice extends ZigbeeEntity {
           units.push(feature.unit ?? '');
           value_mins.push(feature.value_min ?? Number.NaN);
           value_maxs.push(feature.value_max ?? Number.NaN);
+          value_steps.push(feature.value_step ?? Number.NaN);
           values.push(feature.values ? feature.values.join('|') : '');
         });
       } else {
@@ -206,6 +222,7 @@ export class ZigbeeDevice extends ZigbeeEntity {
         units.push(expose.unit ?? '');
         value_mins.push(expose.value_min ?? Number.NaN);
         value_maxs.push(expose.value_max ?? Number.NaN);
+        value_steps.push(expose.value_step ?? Number.NaN);
         values.push(expose.values ? expose.values.join('|') : '');
         if (expose.name === 'action' && expose.values) {
           zigbeeDevice.actions.push(...expose.values);
@@ -225,6 +242,7 @@ export class ZigbeeDevice extends ZigbeeEntity {
       units.push(option.unit ?? '');
       value_mins.push(option.value_min ?? Number.NaN);
       value_maxs.push(option.value_max ?? Number.NaN);
+      value_steps.push(option.value_step ?? Number.NaN);
       values.push(option.values ? option.values.join('|') : '');
     });
     const binaryModifier = zigbeeDevice.getBinaryModifier();
@@ -297,6 +315,7 @@ export class ZigbeeDevice extends ZigbeeEntity {
       const label = labels[index];
       const value_min = value_mins[index];
       const value_max = value_maxs[index];
+      const value_step = value_steps[index];
       const value = values[index];
       // Keep the original Zigbee type; the modifier changes only its Matter exposure.
       if (binaryModifier && type === 'switch' && name !== 'state') continue;
@@ -313,7 +332,7 @@ export class ZigbeeDevice extends ZigbeeEntity {
         zigbeeDevice.log.debug(
           `Device ${zigbeeDevice.ien}${device.friendly_name}${rs}${db} endpoint: ${zb}${endpoint}${db} type: ${zb}${type}${db} property: ${zb}${name}${db} => deviceType: ${z2m.deviceType?.name} cluster: ${z2m.cluster} attribute: ${z2m.attribute}`,
         );
-        zigbeeDevice.propertyMap.set(property, { name, type, endpoint, category, description, label, unit, value_min, value_max, values: value });
+        zigbeeDevice.propertyMap.set(property, { name, type, endpoint, category, description, label, unit, value_min, value_max, value_step, values: value });
         if (endpoint === '') {
           /* oxfmt-ignore */
           if (zigbeeDevice.mutableDevice.has(endpoint)) {
@@ -691,24 +710,7 @@ export class ZigbeeDevice extends ZigbeeEntity {
     if (zigbeeDevice.bridgedDevice.hasClusterServer(Thermostat.id)) {
       zigbeeDevice.bridgedDevice.addCommandHandler('setpointRaiseLower', ({ request }) => {
         zigbeeDevice.log.debug(`Command setpointRaiseLower called for ${zigbeeDevice.ien}${device.friendly_name}${rs}${db} request:`, request);
-        if (request.mode === Thermostat.SetpointRaiseLowerMode.Heat || request.mode === Thermostat.SetpointRaiseLowerMode.Both) {
-          const t = zigbeeDevice.bridgedDevice?.getAttribute(Thermostat.id, 'occupiedHeatingSetpoint', zigbeeDevice.log);
-          const setpoint = Math.round(t / 100 + request.amount / 10);
-          if (zigbeeDevice.propertyMap.has('current_heating_setpoint')) {
-            zigbeeDevice.publishCommand('CurrentHeatingSetpoint', device.friendly_name, { current_heating_setpoint: setpoint });
-          } else if (zigbeeDevice.propertyMap.has('occupied_heating_setpoint')) {
-            zigbeeDevice.publishCommand('OccupiedHeatingSetpoint', device.friendly_name, { occupied_heating_setpoint: setpoint });
-          }
-        }
-        if (request.mode === Thermostat.SetpointRaiseLowerMode.Cool || request.mode === Thermostat.SetpointRaiseLowerMode.Both) {
-          const t = zigbeeDevice.bridgedDevice?.getAttribute(Thermostat.id, 'occupiedCoolingSetpoint', zigbeeDevice.log);
-          const setpoint = Math.round(t / 100 + request.amount / 10);
-          if (zigbeeDevice.propertyMap.has('current_heating_setpoint')) {
-            zigbeeDevice.publishCommand('CurrentCoolingSetpoint', device.friendly_name, { current_heating_setpoint: setpoint });
-          } else if (zigbeeDevice.propertyMap.has('occupied_cooling_setpoint')) {
-            zigbeeDevice.publishCommand('OccupiedCoolingSetpoint', device.friendly_name, { occupied_cooling_setpoint: setpoint });
-          }
-        }
+        // The server clamps the setpoints after this handler: the setpoint subscriptions below publish the final values.
       });
       void zigbeeDevice.bridgedDevice.subscribeAttribute(
         Thermostat.id,
@@ -720,6 +722,7 @@ export class ZigbeeDevice extends ZigbeeEntity {
             zigbeeDevice.log.debug(`Subscribe systemMode called for ${zigbeeDevice.ien}${device.friendly_name}${rs}${db} with ${newValue} => ${system_mode}`);
             zigbeeDevice.publishCommand('SystemMode', device.friendly_name, { system_mode });
             zigbeeDevice.publishCache.noUpdate = true;
+            clearTimeout(zigbeeDevice.thermostatTimeout);
             zigbeeDevice.thermostatTimeout = setTimeout(() => {
               zigbeeDevice.publishCache.noUpdate = false;
             }, zigbeeDevice.thermostatTimeoutTime).unref();
@@ -735,10 +738,15 @@ export class ZigbeeDevice extends ZigbeeEntity {
             if (newValue === oldValue || context.fabric === undefined) return;
             zigbeeDevice.log.debug(`Subscribe occupiedHeatingSetpoint called for ${zigbeeDevice.ien}${device.friendly_name}${rs}${db} with:`, newValue);
             if (zigbeeDevice.propertyMap.has('current_heating_setpoint'))
-              zigbeeDevice.publishCommand('OccupiedHeatingSetpoint', device.friendly_name, { current_heating_setpoint: Math.round(newValue / 100) });
+              zigbeeDevice.publishCommand('OccupiedHeatingSetpoint', device.friendly_name, {
+                current_heating_setpoint: zigbeeDevice.toZigbeeSetpoint('current_heating_setpoint', newValue),
+              });
             else if (zigbeeDevice.propertyMap.has('occupied_heating_setpoint'))
-              zigbeeDevice.publishCommand('OccupiedHeatingSetpoint', device.friendly_name, { occupied_heating_setpoint: Math.round(newValue / 100) });
+              zigbeeDevice.publishCommand('OccupiedHeatingSetpoint', device.friendly_name, {
+                occupied_heating_setpoint: zigbeeDevice.toZigbeeSetpoint('occupied_heating_setpoint', newValue),
+              });
             zigbeeDevice.publishCache.noUpdate = true;
+            clearTimeout(zigbeeDevice.thermostatTimeout);
             zigbeeDevice.thermostatTimeout = setTimeout(() => {
               zigbeeDevice.publishCache.noUpdate = false;
             }, zigbeeDevice.thermostatTimeoutTime).unref();
@@ -753,10 +761,15 @@ export class ZigbeeDevice extends ZigbeeEntity {
             if (newValue === oldValue || context.fabric === undefined) return;
             zigbeeDevice.log.debug(`Subscribe occupiedCoolingSetpoint called for ${zigbeeDevice.ien}${device.friendly_name}${rs}${db} with:`, newValue);
             if (zigbeeDevice.propertyMap.has('current_heating_setpoint'))
-              zigbeeDevice.publishCommand('OccupiedCoolingSetpoint', device.friendly_name, { current_heating_setpoint: Math.round(newValue / 100) });
+              zigbeeDevice.publishCommand('OccupiedCoolingSetpoint', device.friendly_name, {
+                current_heating_setpoint: zigbeeDevice.toZigbeeSetpoint('current_heating_setpoint', newValue),
+              });
             else if (zigbeeDevice.propertyMap.has('occupied_cooling_setpoint'))
-              zigbeeDevice.publishCommand('OccupiedCoolingSetpoint', device.friendly_name, { occupied_cooling_setpoint: Math.round(newValue / 100) });
+              zigbeeDevice.publishCommand('OccupiedCoolingSetpoint', device.friendly_name, {
+                occupied_cooling_setpoint: zigbeeDevice.toZigbeeSetpoint('occupied_cooling_setpoint', newValue),
+              });
             zigbeeDevice.publishCache.noUpdate = true;
+            clearTimeout(zigbeeDevice.thermostatTimeout);
             zigbeeDevice.thermostatTimeout = setTimeout(() => {
               zigbeeDevice.publishCache.noUpdate = false;
             }, zigbeeDevice.thermostatTimeoutTime).unref();

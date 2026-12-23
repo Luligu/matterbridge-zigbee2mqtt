@@ -22,13 +22,26 @@
  */
 
 import type { MatterbridgeEndpoint, SubscribeCommandData } from 'matterbridge';
-import { MatterbridgeColorControlServer } from 'matterbridge/behaviors';
 import { debugStringify } from 'matterbridge/logger';
 import { ColorControl, OnOff } from 'matterbridge/matter/clusters';
 import { kelvinToRGB, miredToKelvin } from 'matterbridge/utils';
 
 import { command, isChildEndpoint, saveCommand, target } from './commands.js';
 import type { ZigbeeEntity } from './entity.js';
+
+/**
+ * Read a color attribute as the command left it
+ *
+ * The listener runs before the transaction of the command is committed, so `getAttribute()` still returns the
+ * value from before the command. The pending value includes the clamping and the color mode conversion.
+ *
+ * @param {SubscribeCommandData<unknown>} data - The executed Color Control command.
+ * @param {'colorTemperatureMireds' | 'currentHue' | 'currentSaturation' | 'currentX' | 'currentY'} attribute - An attribute the endpoint supports.
+ * @returns {number} The pending value in Matter units.
+ */
+function pendingAttribute(data: SubscribeCommandData<unknown>, attribute: 'colorTemperatureMireds' | 'currentHue' | 'currentSaturation' | 'currentX' | 'currentY'): number {
+  return Number(data.attributes[attribute]);
+}
 
 /**
  * Queue a Zigbee color temperature or its RGB fallback
@@ -43,11 +56,13 @@ export function moveToColorTemperatureCommand(entity: ZigbeeEntity, data: Subscr
   const hasColorTemp = entity.hasProperty('color_temp' + postfix);
   // oxlint-disable-next-line typescript/no-dynamic-delete
   delete entity.publishCache.cachePayload['color' + postfix];
+  // The request may exceed the physical limits of the endpoint: the pending color temperature is already clamped.
+  const colorTemperatureMireds = pendingAttribute(data, 'colorTemperatureMireds');
   if (
     data.endpoint.getAttribute(OnOff.id, 'onOff') === false ||
     (hasColorTemp &&
       data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.ColorTemperatureMireds &&
-      data.endpoint.getAttribute(ColorControl.id, 'colorTemperatureMireds') === data.request.colorTemperatureMireds)
+      data.endpoint.getAttribute(ColorControl.id, 'colorTemperatureMireds') === colorTemperatureMireds)
   ) {
     entity.log.debug(`Command ${command(data)} ignored for ${target(entity, data.endpoint)} light OFF or colorTemperatureMireds unchanged`);
     return;
@@ -56,14 +71,14 @@ export function moveToColorTemperatureCommand(entity: ZigbeeEntity, data: Subscr
     `Command ${command(data)} called for ${target(entity, data.endpoint)} request: ${data.request.colorTemperatureMireds} transition: ${data.request.transitionTime}`,
   );
   if (hasColorTemp) {
-    entity.publishCache.publish('moveToColorTemperature', { ['color_temp' + postfix]: data.request.colorTemperatureMireds }, data.request.transitionTime);
+    entity.publishCache.publish('moveToColorTemperature', { ['color_temp' + postfix]: colorTemperatureMireds }, data.request.transitionTime);
   } else {
     // oxlint-disable-next-line typescript/no-dynamic-delete
     delete entity.publishCache.cachePayload['color_temp' + postfix];
-    const rgb = kelvinToRGB(miredToKelvin(data.request.colorTemperatureMireds));
+    const rgb = kelvinToRGB(miredToKelvin(colorTemperatureMireds));
     entity.publishCache.publish('moveToColorTemperature', { ['color' + postfix]: { r: rgb.r, g: rgb.g, b: rgb.b } }, data.request.transitionTime);
     entity.log.debug(
-      `Command ${command(data)} called for ${target(entity, data.endpoint)} but color_temp${postfix} property is not available. Converting ${data.request.colorTemperatureMireds} to RGB ${debugStringify(rgb)}.`,
+      `Command ${command(data)} called for ${target(entity, data.endpoint)} but color_temp${postfix} property is not available. Converting ${colorTemperatureMireds} to RGB ${debugStringify(rgb)}.`,
     );
   }
 }
@@ -122,7 +137,7 @@ export function moveToHueCommand(entity: ZigbeeEntity, data: SubscribeCommandDat
   entity.log.debug(`Command ${command(data)} called for ${target(entity, data.endpoint)} request: ${data.request.hue} transition: ${data.request.transitionTime}`);
   entity.publishCache.publish(
     'moveToHue',
-    { ['color' + postfix]: { h: Math.round((data.request.hue / 254) * 360), s: Math.round((data.endpoint.getAttribute(ColorControl.id, 'currentSaturation') / 254) * 100) } },
+    { ['color' + postfix]: { h: Math.round((data.request.hue / 254) * 360), s: Math.round((pendingAttribute(data, 'currentSaturation') / 254) * 100) } },
     data.request.transitionTime,
   );
 }
@@ -150,7 +165,7 @@ export function moveToSaturationCommand(entity: ZigbeeEntity, data: SubscribeCom
   entity.log.debug(`Command ${command(data)} called for ${target(entity, data.endpoint)} request: ${data.request.saturation} transition: ${data.request.transitionTime}`);
   entity.publishCache.publish(
     'moveToSaturation',
-    { ['color' + postfix]: { h: Math.round((data.endpoint.getAttribute(ColorControl.id, 'currentHue') / 254) * 360), s: Math.round((data.request.saturation / 254) * 100) } },
+    { ['color' + postfix]: { h: Math.round((pendingAttribute(data, 'currentHue') / 254) * 360), s: Math.round((data.request.saturation / 254) * 100) } },
     data.request.transitionTime,
   );
 }
@@ -215,12 +230,13 @@ function colorStepSize(request: Pick<ColorControl.StepHueRequest, 'stepMode' | '
  *
  * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
  * @param {SubscribeCommandData<ColorControl.MoveHueRequest>} data - The executed MoveHue command.
- * @returns {void} Publishes the Zigbee hue move, or its stop value when the move mode is Stop, when the light is on.
+ * @returns {void} Publishes the Zigbee hue move when the light is on, or its stop value in any state when the move mode is Stop.
  */
 export function moveHueCommand(entity: ZigbeeEntity, data: SubscribeCommandData<ColorControl.MoveHueRequest>): void {
   const rate = colorMoveRate(data.request);
   saveCommand(entity.platform, data);
-  if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false) {
+  // A stop is forwarded also when Matter is OFF: MoveWithOnOff Down sets OFF at once while the light is still dimming.
+  if (rate !== 'stop' && data.endpoint.getAttribute(OnOff.id, 'onOff') === false) {
     // Matterbridge has already set the cluster, so the On command sends the final color.
     entity.log.debug(`Command ${command(data)} ignored for ${target(entity, data.endpoint)} light OFF`);
     return;
@@ -261,12 +277,13 @@ export function stepHueCommand(entity: ZigbeeEntity, data: SubscribeCommandData<
  *
  * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
  * @param {SubscribeCommandData<ColorControl.MoveSaturationRequest>} data - The executed MoveSaturation command.
- * @returns {void} Publishes the Zigbee saturation move, or its stop value when the move mode is Stop, when the light is on.
+ * @returns {void} Publishes the Zigbee saturation move when the light is on, or its stop value in any state when the move mode is Stop.
  */
 export function moveSaturationCommand(entity: ZigbeeEntity, data: SubscribeCommandData<ColorControl.MoveSaturationRequest>): void {
   const rate = colorMoveRate(data.request);
   saveCommand(entity.platform, data);
-  if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false) {
+  // A stop is forwarded also when Matter is OFF: MoveWithOnOff Down sets OFF at once while the light is still dimming.
+  if (rate !== 'stop' && data.endpoint.getAttribute(OnOff.id, 'onOff') === false) {
     // Matterbridge has already set the cluster, so the On command sends the final color.
     entity.log.debug(`Command ${command(data)} ignored for ${target(entity, data.endpoint)} light OFF`);
     return;
@@ -303,7 +320,7 @@ export function stepSaturationCommand(entity: ZigbeeEntity, data: SubscribeComma
 }
 
 /**
- * Resolve the color temperature limits of a Matter Move or Step request
+ * Resolve the color temperature limits of a Matter Move request
  *
  * A Matter limit of 0 means the physical limit of the endpoint, and any other limit stays within the physical range.
  *
@@ -334,8 +351,8 @@ function colorTemperatureLimits({
  * destination of the command, so the light gets that color temperature converted to RGB, as
  * MoveToColorTemperature does.
  *
- * The listener runs before the cluster shows the new value, so the caller computes the destination
- * from the request and the current value.
+ * The listener runs before the transaction of the command is committed, so the caller computes the
+ * destination from the request or reads it from the pending attributes.
  *
  * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
  * @param {SubscribeCommandData<unknown>} data - The executed MoveColorTemperature or StepColorTemperature command.
@@ -357,21 +374,6 @@ function publishFinalColorTemperature(entity: ZigbeeEntity, data: SubscribeComma
 }
 
 /**
- * Read the XY coordinates of the Color Control cluster inside the transaction of the command
- *
- * The listener runs before the transaction is committed, so `getAttribute()` still returns the values
- * from before the command. The agent of the command context returns the pending ones, which already
- * include the color mode switch (e.g. the conversion from hue and saturation to XY) and the step.
- *
- * @param {SubscribeCommandData<unknown>} data - The executed MoveColor or StepColor command.
- * @returns {{ currentX: number; currentY: number }} The pending XY coordinates in Matter units.
- */
-function transactionColor(data: SubscribeCommandData<unknown>): { currentX: number; currentY: number } {
-  const { currentX, currentY } = data.endpoint.agentFor(data.context).get(MatterbridgeColorControlServer).state;
-  return { currentX, currentY };
-}
-
-/**
  * Queue the final XY color of a Move or Step command as a Zigbee XY color
  *
  * Zigbee2MQTT has no converter to move or step the XY color. The plugin sends the final state
@@ -379,7 +381,7 @@ function transactionColor(data: SubscribeCommandData<unknown>): { currentX: numb
  * light gets those XY coordinates, as MoveToColor does.
  *
  * The listener runs before the transaction of the command is committed, so the caller reads the
- * destination with {@link transactionColor}.
+ * destination with {@link pendingAttribute}.
  *
  * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
  * @param {SubscribeCommandData<unknown>} data - The executed MoveColor or StepColor command.
@@ -404,9 +406,14 @@ function publishFinalColor(entity: ZigbeeEntity, data: SubscribeCommandData<unkn
  *
  * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
  * @param {SubscribeCommandData<ColorControl.MoveColorRequest>} data - The executed MoveColor command, with rates in XY units per second.
- * @returns {void} Queues the XY end point of the move, set by Matterbridge in the cluster, when the light is on.
+ * @returns {void} Queues the XY end point of the move, set by Matterbridge in the cluster when the light is on, or publishes the stop values in any state when both rates are zero.
  */
 export function moveColorCommand(entity: ZigbeeEntity, data: SubscribeCommandData<ColorControl.MoveColorRequest>): void {
+  if (data.request.rateX === 0 && data.request.rateY === 0) {
+    // Matter 1.6.1 Application Cluster § 3.2.8.12.4: Two zero rates only stop any previous command of the cluster, like StopMoveStep, and keep the color mode.
+    stopMoveStepCommand(entity, data);
+    return;
+  }
   saveCommand(entity.platform, data);
   if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false) {
     // Matterbridge has already set the cluster, so the On command sends the final color.
@@ -416,8 +423,7 @@ export function moveColorCommand(entity: ZigbeeEntity, data: SubscribeCommandDat
   entity.log.debug(`Command ${command(data)} called for ${target(entity, data.endpoint)} rate: X: ${data.request.rateX} Y: ${data.request.rateY} steps/s`);
   // Matterbridge does not animate the move: it sets each axis with a nonzero rate straight to its limit, 65279 (positive rate) or 0 (negative rate),
   // and keeps an axis with a zero rate, converted from hue and saturation or color temperature when the command switches the color mode to XY.
-  const { currentX, currentY } = transactionColor(data);
-  publishFinalColor(entity, data, currentX, currentY);
+  publishFinalColor(entity, data, pendingAttribute(data, 'currentX'), pendingAttribute(data, 'currentY'));
 }
 
 /**
@@ -438,9 +444,8 @@ export function stepColorCommand(entity: ZigbeeEntity, data: SubscribeCommandDat
     `Command ${command(data)} called for ${target(entity, data.endpoint)} size: X: ${data.request.stepX} Y: ${data.request.stepY} transition: ${data.request.transitionTime}`,
   );
   // The pending coordinates already include the step and the conversion from the previous color mode. Matter limits them to 0xfeff.
-  const { currentX, currentY } = transactionColor(data);
-  const colorX = Math.min(Math.max(currentX, 0), 0xfeff);
-  const colorY = Math.min(Math.max(currentY, 0), 0xfeff);
+  const colorX = Math.min(Math.max(pendingAttribute(data, 'currentX'), 0), 0xfeff);
+  const colorY = Math.min(Math.max(pendingAttribute(data, 'currentY'), 0), 0xfeff);
   publishFinalColor(entity, data, colorX, colorY, data.request.transitionTime);
 }
 
@@ -449,22 +454,27 @@ export function stepColorCommand(entity: ZigbeeEntity, data: SubscribeCommandDat
  *
  * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
  * @param {SubscribeCommandData<ColorControl.MoveColorTemperatureRequest>} data - The executed MoveColorTemperature command, with optional limits in mireds.
- * @returns {void} Publishes the Zigbee color temperature move with any non-zero limits, or its stop value when the move mode is Stop, when the light is on.
+ * @returns {void} Publishes the Zigbee color temperature move with any non-zero limits when the light is on, or its stop value in any state when the move mode is Stop.
  */
 export function moveColorTemperatureCommand(entity: ZigbeeEntity, data: SubscribeCommandData<ColorControl.MoveColorTemperatureRequest>): void {
   const rate = colorMoveRate(data.request);
   saveCommand(entity.platform, data);
-  if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false) {
+  // A stop is forwarded also when Matter is OFF: MoveWithOnOff Down sets OFF at once while the light is still dimming.
+  if (rate !== 'stop' && data.endpoint.getAttribute(OnOff.id, 'onOff') === false) {
     // Matterbridge has already set the cluster, so the On command sends the final color.
     entity.log.debug(`Command ${command(data)} ignored for ${target(entity, data.endpoint)} light OFF`);
     return;
   }
   const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
   if (!entity.hasProperty('color_temp' + postfix)) {
-    // The move ends at the limit of its direction, and Stop leaves the current color temperature.
+    if (rate === 'stop') {
+      // Stop keeps the color mode, so the color temperature may be stale. The fallback never starts a move, so there is nothing to stop.
+      entity.log.debug(`Command ${command(data)} ignored for ${target(entity, data.endpoint)} no color temperature movement to stop`);
+      return;
+    }
+    // The move ends at the limit of its direction.
     const { minimum, maximum } = colorTemperatureLimits(data);
-    const colorTemperatureMireds = rate === 'stop' ? data.endpoint.getAttribute(ColorControl.id, 'colorTemperatureMireds') : rate > 0 ? maximum : minimum;
-    publishFinalColorTemperature(entity, data, colorTemperatureMireds);
+    publishFinalColorTemperature(entity, data, rate > 0 ? maximum : minimum);
     return;
   }
   entity.log.debug(`Command ${command(data)} called for ${target(entity, data.endpoint)} mode: ${ColorControl.MoveMode[data.request.moveMode]} rate: ${data.request.rate} steps/s`);
@@ -495,10 +505,8 @@ export function stepColorTemperatureCommand(entity: ZigbeeEntity, data: Subscrib
   }
   const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
   if (!entity.hasProperty('color_temp' + postfix)) {
-    // The step ends at the current color temperature plus the step, within the limits.
-    const { minimum, maximum } = colorTemperatureLimits(data);
-    const colorTemperatureMireds = Math.min(Math.max(data.endpoint.getAttribute(ColorControl.id, 'colorTemperatureMireds') + amount, minimum), maximum);
-    publishFinalColorTemperature(entity, data, colorTemperatureMireds, data.request.transitionTime);
+    // The pending color temperature already includes the step, its limits and the conversion from the previous color mode.
+    publishFinalColorTemperature(entity, data, pendingAttribute(data, 'colorTemperatureMireds'), data.request.transitionTime);
     return;
   }
   entity.log.debug(
@@ -518,10 +526,11 @@ export function stepColorTemperatureCommand(entity: ZigbeeEntity, data: Subscrib
  *
  * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
  * @param {SubscribeCommandData<ColorControl.StopMoveStepRequest>} data - The executed StopMoveStep command.
- * @returns {void} Publishes the Zigbee2MQTT stop values when the endpoint supports the movement.
+ * @returns {void} Publishes the Zigbee2MQTT stop values when the endpoint supports the movement, also when the light is off.
  */
 export function stopMoveStepCommand(entity: ZigbeeEntity, data: SubscribeCommandData<ColorControl.StopMoveStepRequest>): void {
   saveCommand(entity.platform, data);
+  // Forward the stop also when Matter is OFF: MoveWithOnOff Down sets OFF at once while the light is still dimming.
   const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
   let payload: Record<string, 'stop'>;
   if (data.endpoint.getAttribute(ColorControl.id, 'colorMode') === ColorControl.ColorMode.ColorTemperatureMireds) {

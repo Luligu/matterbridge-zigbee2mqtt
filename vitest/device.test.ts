@@ -10,8 +10,6 @@ const NAME = 'Device';
 const MATTER_PORT = 6003;
 const MATTER_CREATE_ONLY = true;
 
-import { readFileSync } from 'node:fs';
-
 import {
   colorDimmerSwitch,
   dimmableLight,
@@ -28,7 +26,6 @@ import {
   pump,
   waterValve,
 } from 'matterbridge';
-import { MatterbridgeColorControlServer } from 'matterbridge/behaviors';
 import { db, debugStringify, hk, idn, LogLevel, rs } from 'matterbridge/logger';
 import {
   AirQuality,
@@ -63,14 +60,6 @@ import type { ZigbeePlatform } from '../src/module.js';
 import type { Payload } from '../src/payloadTypes.js';
 import type { BridgeDevice } from '../src/zigbee2mqttTypes.js';
 import { createEntityTestPlatform, mockEntityMqtt } from './entityTestSetup.js';
-
-// matterbridge >= 3.11.8 requires the IndexBehavior ('index' cluster server) on every endpoint with the BridgedNode device type.
-// TODO: remove this version check when the plugin requires matterbridge >= 3.11.8.
-// Read the installed matterbridge version so the expected cluster name lists include 'index' only when it is present.
-const installedMatterbridgeVersion: string = JSON.parse(readFileSync(new URL('../node_modules/matterbridge/package.json', import.meta.url), 'utf-8')).version;
-const expectIndexClusterServer = installedMatterbridgeVersion !== '3.11.7';
-// Prepends the 'index' cluster server right after 'descriptor' when the installed matterbridge has the IndexBehavior.
-const expectedClusterNames = (names: string[]): string[] => (expectIndexClusterServer ? ['descriptor', 'index', ...names.slice(1)] : names);
 
 const { publishCommandSpy } = mockEntityMqtt();
 
@@ -142,7 +131,7 @@ describe('Test ZigbeeDevice', () => {
     expect(device).toBeInstanceOf(MatterbridgeEndpoint);
     if (!device) throw new Error('MatterbridgeEndpoint is undefined');
     // oxfmt-ignore
-    expect(device.getAllClusterServerNames()).toEqual(expectedClusterNames(["descriptor", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "onOff", "powerTopology", "electricalPowerMeasurement", "electricalEnergyMeasurement", "binding"]));
+    expect(device.getAllClusterServerNames()).toEqual(["descriptor", "index", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "onOff", "powerTopology", "electricalPowerMeasurement", "electricalEnergyMeasurement", "binding"]);
     expect(device.getChildEndpoints()).toHaveLength(0);
 
     vi.clearAllMocks();
@@ -252,7 +241,7 @@ describe('Test ZigbeeDevice', () => {
     expect(device).toBeInstanceOf(MatterbridgeEndpoint);
     if (!device) throw new Error('MatterbridgeEndpoint is undefined');
     // oxfmt-ignore
-    expect(device.getAllClusterServerNames()).toEqual(expectedClusterNames(["descriptor", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "powerTopology", "electricalPowerMeasurement", "electricalEnergyMeasurement", "fixedLabel"]));
+    expect(device.getAllClusterServerNames()).toEqual(["descriptor", "index", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "powerTopology", "electricalPowerMeasurement", "electricalEnergyMeasurement", "fixedLabel"]);
     expect(device.getChildEndpoints()).toHaveLength(3); // 2 channels + root
     const ch1 = device.getChildEndpointById('l1');
     expect(ch1).toBeInstanceOf(MatterbridgeEndpoint);
@@ -408,7 +397,7 @@ describe('Test ZigbeeDevice', () => {
     expect(device).toBeInstanceOf(MatterbridgeEndpoint);
     if (!device) throw new Error('MatterbridgeEndpoint is undefined');
     // oxfmt-ignore
-    expect(device.getAllClusterServerNames()).toEqual(expectedClusterNames(["descriptor", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "windowCovering"]));
+    expect(device.getAllClusterServerNames()).toEqual(["descriptor", "index", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "windowCovering"]);
     expect(device.getChildEndpoints()).toHaveLength(0);
 
     vi.clearAllMocks();
@@ -598,7 +587,7 @@ describe('Test ZigbeeDevice', () => {
     expect(device).toBeInstanceOf(MatterbridgeEndpoint);
     if (!device) throw new Error('MatterbridgeEndpoint is undefined');
     // oxfmt-ignore
-    expect(device.getAllClusterServerNames()).toEqual(expectedClusterNames(["descriptor", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "doorLock"]));
+    expect(device.getAllClusterServerNames()).toEqual(["descriptor", "index", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "doorLock"]);
     expect(device.getChildEndpoints()).toHaveLength(0);
     expect(featuresFor(device, 'doorLock')).toEqual({
       aliroBleuwb: false,
@@ -675,7 +664,7 @@ describe('Test ZigbeeDevice', () => {
     expect(device).toBeInstanceOf(MatterbridgeEndpoint);
     if (!device) throw new Error('MatterbridgeEndpoint is undefined');
     // oxfmt-ignore
-    expect(device.getAllClusterServerNames()).toEqual(expectedClusterNames(["descriptor", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "thermostat", "identify"]));
+    expect(device.getAllClusterServerNames()).toEqual(["descriptor", "index", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "thermostat", "identify"]);
     expect(device.getChildEndpoints()).toHaveLength(0);
     expect(featuresFor(device, 'Thermostat')).toEqual({
       autoMode: true,
@@ -725,30 +714,32 @@ describe('Test ZigbeeDevice', () => {
     await device.setAttribute('Thermostat', 'occupiedHeatingSetpoint', 2100);
     await device.setAttribute('Thermostat', 'occupiedCoolingSetpoint', 2500);
 
-    // Test commands from the controller
+    // Test commands from the controller: the setpoint subscriptions publish each final setpoint once
     vi.clearAllMocks();
-    await invokeBehaviorCommand(device, 'Thermostat', 'setpointRaiseLower', { mode: Thermostat.SetpointRaiseLowerMode.Both, amount: 100 });
-    await vi.waitFor(() => expect(entity.publishCache.cachePublishTimeout).toBeUndefined(), waitOptions); // Wait for the publish timeout
-    clearTimeout(entity.publishCache.noUpdateTimeout);
-    entity.publishCache.noUpdate = false;
+    await invokeBehaviorCommand(device, 'Thermostat', 'setpointRaiseLower', { mode: Thermostat.SetpointRaiseLowerMode.Both, amount: 20 });
     expect(loggerDebugSpy).toHaveBeenCalledWith(
       expect.stringContaining(`Command setpointRaiseLower called for ${(entity as any).ien}${z2mDevice.friendly_name}${rs}${db}`),
       expect.anything(),
     );
-    expect(publishCommandSpy).toHaveBeenCalledWith('OccupiedHeatingSetpoint', friendlyName, { occupied_heating_setpoint: 31 });
-    expect(publishCommandSpy).toHaveBeenCalledWith('OccupiedCoolingSetpoint', friendlyName, { occupied_cooling_setpoint: 35 });
+    expect(publishCommandSpy).toHaveBeenCalledTimes(2);
+    expect(publishCommandSpy).toHaveBeenCalledWith('OccupiedHeatingSetpoint', friendlyName, { occupied_heating_setpoint: 23 });
+    expect(publishCommandSpy).toHaveBeenCalledWith('OccupiedCoolingSetpoint', friendlyName, { occupied_cooling_setpoint: 27 });
 
     await device.setAttribute('Thermostat', 'occupiedHeatingSetpoint', 2100);
     await device.setAttribute('Thermostat', 'occupiedCoolingSetpoint', 2500);
     publishCommandSpy.mockClear();
     await invokeBehaviorCommand(device, 'Thermostat', 'setpointRaiseLower', { mode: Thermostat.SetpointRaiseLowerMode.Heat, amount: 10 });
-    // The attribute echo of the command publishes the same value again: tolerate the duplicate.
-    expect(publishCommandSpy).toHaveBeenCalledWith('OccupiedHeatingSetpoint', friendlyName, { occupied_heating_setpoint: 22 });
+    expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith('OccupiedHeatingSetpoint', friendlyName, { occupied_heating_setpoint: 22 });
 
     publishCommandSpy.mockClear();
     await invokeBehaviorCommand(device, 'Thermostat', 'setpointRaiseLower', { mode: Thermostat.SetpointRaiseLowerMode.Cool, amount: -10 });
-    // The attribute echo of the command publishes the same value again: tolerate the duplicate.
-    expect(publishCommandSpy).toHaveBeenCalledWith('OccupiedCoolingSetpoint', friendlyName, { occupied_cooling_setpoint: 24 });
+    expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith('OccupiedCoolingSetpoint', friendlyName, { occupied_cooling_setpoint: 24 });
+
+    // The value_step of the setpoints is 0.5: a half degree raise is not rounded to a whole degree
+    await device.setAttribute('Thermostat', 'occupiedHeatingSetpoint', 2100);
+    publishCommandSpy.mockClear();
+    await invokeBehaviorCommand(device, 'Thermostat', 'setpointRaiseLower', { mode: Thermostat.SetpointRaiseLowerMode.Heat, amount: 5 });
+    expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith('OccupiedHeatingSetpoint', friendlyName, { occupied_heating_setpoint: 21.5 });
 
     // Test writes from the controller
     vi.clearAllMocks();
@@ -770,6 +761,25 @@ describe('Test ZigbeeDevice', () => {
     expect(publishCommandSpy).toHaveBeenCalledTimes(5);
     await vi.waitFor(() => expect(entity.publishCache.noUpdate).toBe(false), waitOptions); // Wait for the thermostat noUpdate reset timeouts
 
+    // Each write restarts the no update window
+    const clearTimeoutSpy = vi.spyOn(globalThis, 'clearTimeout');
+    try {
+      for (const [attribute, value, oldValue] of [
+        ['systemMode', Thermostat.SystemMode.Heat, Thermostat.SystemMode.Off],
+        ['occupiedHeatingSetpoint', 2000, 2200],
+        ['occupiedCoolingSetpoint', 2000, 2200],
+      ] as const) {
+        const previousTimeout = (entity as any).thermostatTimeout;
+        await invokeSubscribeHandler(device, 'Thermostat', attribute, value, oldValue);
+        expect(previousTimeout).toBeDefined();
+        expect(clearTimeoutSpy).toHaveBeenCalledWith(previousTimeout);
+        expect((entity as any).thermostatTimeout).not.toBe(previousTimeout);
+        await vi.waitFor(() => expect(entity.publishCache.noUpdate).toBe(false), waitOptions);
+      }
+    } finally {
+      clearTimeoutSpy.mockRestore();
+    }
+
     entity.destroy();
   });
 
@@ -787,7 +797,7 @@ describe('Test ZigbeeDevice', () => {
     expect(device).toBeInstanceOf(MatterbridgeEndpoint);
     if (!device) throw new Error('MatterbridgeEndpoint is undefined');
     // oxfmt-ignore
-    expect(device.getAllClusterServerNames()).toEqual(expectedClusterNames(["descriptor", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "groups", "scenesManagement", "onOff", "levelControl", "powerTopology", "electricalPowerMeasurement", "electricalEnergyMeasurement"]));
+    expect(device.getAllClusterServerNames()).toEqual(["descriptor", "index", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "groups", "scenesManagement", "onOff", "levelControl", "powerTopology", "electricalPowerMeasurement", "electricalEnergyMeasurement"]);
     expect(device.getChildEndpoints()).toHaveLength(0);
 
     vi.clearAllMocks();
@@ -932,7 +942,7 @@ describe('Test ZigbeeDevice', () => {
     expect(device).toBeInstanceOf(MatterbridgeEndpoint);
     if (!device) throw new Error('MatterbridgeEndpoint is undefined');
     // oxfmt-ignore
-    expect(device.getAllClusterServerNames()).toEqual(expectedClusterNames(["descriptor", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "colorControl", "identify", "groups", "scenesManagement", "onOff", "levelControl"]));
+    expect(device.getAllClusterServerNames()).toEqual(["descriptor", "index", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "colorControl", "identify", "groups", "scenesManagement", "onOff", "levelControl"]);
     expect(device.getChildEndpoints()).toHaveLength(0);
 
     vi.clearAllMocks();
@@ -1083,7 +1093,7 @@ describe('Test ZigbeeDevice', () => {
       expect(entity.publishCache.cachePublishTimeout).toBeUndefined();
       expect(device.getAttribute('ColorControl', 'colorMode')).toBe(ColorControl.ColorMode.CurrentHueAndCurrentSaturation);
       expect(device.getAttribute('ColorControl', 'currentHue')).toBe(150);
-      expect(publishCommandSpy).toHaveBeenCalledWith('moveToHue', friendlyName, { color: { h: 213, s: 0 } });
+      expect(publishCommandSpy).toHaveBeenCalledWith('moveToHue', friendlyName, { color: { h: 213, s: 26 } }); // Saturation converted from the color temperature
     }, waitOptions);
 
     vi.clearAllMocks();
@@ -1125,11 +1135,15 @@ describe('Test ZigbeeDevice', () => {
       ['moveColor', { ...colorOptions, rateX: 100, rateY: 100 }, { color: { x: 0.9961, y: 0.9961 } }],
       ['moveHue', { ...colorOptions, moveMode: ColorControl.MoveMode.Up, rate: 20 }, { hue_move: 20 }],
       ['stopMoveStep', colorOptions, { hue_move: 'stop', saturation_move: 'stop' }],
+      // MoveColor with both rates 0 stops the movement of any color mode, like StopMoveStep.
+      ['moveHue', { ...colorOptions, moveMode: ColorControl.MoveMode.Up, rate: 25 }, { hue_move: 25 }],
+      ['moveColor', { ...colorOptions, rateX: 0, rateY: 0 }, { hue_move: 'stop', saturation_move: 'stop' }],
       ['stepHue', { ...colorOptions, stepMode: ColorControl.StepMode.Down, stepSize: 20, transitionTime: 15 }, { hue_step: -20, transition: 1.5 }],
       ['moveSaturation', { ...colorOptions, moveMode: ColorControl.MoveMode.Stop, rate: 0 }, { saturation_move: 'stop' }],
       ['stepSaturation', { ...colorOptions, stepMode: ColorControl.StepMode.Up, stepSize: 15, transitionTime: 10 }, { saturation_step: 15, transition: 1 }],
       ['moveColorTemperature', { ...colorOptions, ...colorLimits, moveMode: ColorControl.MoveMode.Up, rate: 30 }, { color_temp_move: { rate: 30 } }],
       ['stopMoveStep', colorOptions, { color_temp_move: 'stop' }],
+      ['moveColor', { ...colorOptions, rateX: 0, rateY: 0 }, { color_temp_move: 'stop' }],
       [
         'stepColorTemperature',
         { ...colorOptions, ...colorLimits, stepMode: ColorControl.StepMode.Down, stepSize: 50, transitionTime: 10 },
@@ -1138,13 +1152,29 @@ describe('Test ZigbeeDevice', () => {
     ] as const;
     for (const [command, request, payload] of relativeColorCommands) {
       publishCommandSpy.mockClear();
-      if (command === 'stepColor' || command === 'moveColor') {
-        // The listener reads the pending XY through the agent of the command context: invokeBehaviorCommand wraps the context in a proxy, so run the command with the real one.
-        await device.act(async (agent) => agent.get(MatterbridgeColorControlServer)[command](request as never));
-      } else {
-        await invokeBehaviorCommand(device, ColorControl, `ColorControl.${command}`, request);
-      }
+      await invokeBehaviorCommand(device, ColorControl, `ColorControl.${command}`, request);
       await vi.waitFor(() => expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith(command, friendlyName, payload), waitOptions);
+    }
+    await vi.waitFor(() => expect(entity.publishCache.cachePublishTimeout).toBeUndefined(), waitOptions);
+
+    // MoveWithOnOff Down turns Matter off at once while the light is still dimming, so every stop must reach the light also when Matter is off.
+    const stopColor = { ...colorOptions, moveMode: ColorControl.MoveMode.Stop, rate: 0 };
+    const stopWhileOffCommands = [
+      [ColorControl, 'ColorControl', 'moveHue', { ...colorOptions, moveMode: ColorControl.MoveMode.Up, rate: 25 }, { hue_move: 25 }, true],
+      [LevelControl, 'LevelControl', 'moveWithOnOff', { ...colorOptions, moveMode: LevelControl.MoveMode.Down, rate: 30 }, { brightness_move_onoff: -30 }, false],
+      [LevelControl, 'LevelControl', 'stop', colorOptions, { brightness_move: 'stop' }, false],
+      [ColorControl, 'ColorControl', 'stopMoveStep', colorOptions, { hue_move: 'stop', saturation_move: 'stop' }, false],
+      [ColorControl, 'ColorControl', 'moveColor', { ...colorOptions, rateX: 0, rateY: 0 }, { hue_move: 'stop', saturation_move: 'stop' }, false],
+      [ColorControl, 'ColorControl', 'moveHue', stopColor, { hue_move: 'stop' }, false],
+      [ColorControl, 'ColorControl', 'moveSaturation', stopColor, { saturation_move: 'stop' }, false],
+      [ColorControl, 'ColorControl', 'moveColorTemperature', { ...stopColor, ...colorLimits }, { color_temp_move: 'stop' }, false],
+      [LevelControl, 'LevelControl', 'moveWithOnOff', { ...colorOptions, moveMode: LevelControl.MoveMode.Up, rate: 30 }, { brightness_move_onoff: 30 }, true],
+    ] as const;
+    for (const [cluster, clusterName, command, request, payload, onOff] of stopWhileOffCommands) {
+      publishCommandSpy.mockClear();
+      await invokeBehaviorCommand(device, cluster, `${clusterName}.${command}` as any, request);
+      await vi.waitFor(() => expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith(command, friendlyName, payload), waitOptions);
+      expect(device.getAttribute('OnOff', 'onOff')).toBe(onOff);
     }
     await vi.waitFor(() => expect(entity.publishCache.cachePublishTimeout).toBeUndefined(), waitOptions);
 
@@ -1240,7 +1270,7 @@ describe('Test ZigbeeDevice', () => {
       expect(device.getAttribute('ColorControl', 'currentY')).toBe(28000);
     }, waitOptions);
     // oxfmt-ignore
-    expect(publishCommandSpy).toHaveBeenCalledWith('on', friendlyName, { state: 'ON', brightness: 115, color: { x: 25000 / 65535, y: 28000 / 65535 } });
+    expect(publishCommandSpy).toHaveBeenCalledWith('on', friendlyName, { state: 'ON', brightness: 115, color: { x: 0.3815, y: 0.4272 } });
 
     // Test updates from Z2M
     let payload: Payload;
@@ -1332,7 +1362,7 @@ describe('Test ZigbeeDevice', () => {
     expect(device).toBeInstanceOf(MatterbridgeEndpoint);
     if (!device) throw new Error('MatterbridgeEndpoint is undefined');
     // oxfmt-ignore
-    expect(device.getAllClusterServerNames()).toEqual(expectedClusterNames(["descriptor", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "temperatureMeasurement", "relativeHumidityMeasurement", "pressureMeasurement"]));
+    expect(device.getAllClusterServerNames()).toEqual(["descriptor", "index", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "temperatureMeasurement", "relativeHumidityMeasurement", "pressureMeasurement"]);
     expect(device.getChildEndpoints()).toHaveLength(0);
 
     vi.clearAllMocks();
@@ -1403,7 +1433,7 @@ describe('Test ZigbeeDevice', () => {
     expect(device).toBeInstanceOf(MatterbridgeEndpoint);
     if (!device) throw new Error('MatterbridgeEndpoint is undefined');
     // oxfmt-ignore
-    expect(device.getAllClusterServerNames()).toEqual(expectedClusterNames(["descriptor", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "illuminanceMeasurement", "occupancySensing"]));
+    expect(device.getAllClusterServerNames()).toEqual(["descriptor", "index", "matterbridge", "bridgedDeviceBasicInformation", "powerSource", "identify", "illuminanceMeasurement", "occupancySensing"]);
     expect(device.getChildEndpoints()).toHaveLength(0);
 
     vi.clearAllMocks();
@@ -1905,6 +1935,39 @@ describe('Test ZigbeeDevice', () => {
     }
   });
 
+  test.each([
+    [0.5, 2150, 21.5],
+    [0.5, 2130, 21.5],
+    [0.1, 2130, 21.3],
+    [1, 2150, 22],
+    [undefined, 2137, 21.37],
+  ])('should publish the setpoints rounded to the value_step %s when the controller writes %s', async (value_step, setpoint, expected) => {
+    for (const [index, [heating, cooling]] of [
+      ['occupied_heating_setpoint', 'occupied_cooling_setpoint'],
+      ['current_heating_setpoint', 'current_heating_setpoint'],
+    ].entries()) {
+      const setpoints = [...new Set([heating, cooling])].map((property) => generic(property, 'numeric', { value_min: 5, value_max: 35, value_step }));
+      const fixture = makeDevice(`Thermostat ${value_step} ${setpoint} ${index}`, `0x0000000000e${setpoint}${index}${(value_step ?? 0) * 10}`.padEnd(18, '0'), [
+        { type: 'climate', features: [...setpoints, generic('system_mode', 'enum', { values: ['off', 'auto', 'heat', 'cool'] })] },
+      ]);
+      const entity = await ZigbeeDevice.create(platform, fixture);
+      try {
+        const endpoint = entity.bridgedDevice;
+        if (!endpoint) throw new Error('MatterbridgeEndpoint is undefined');
+        expect(await addDevice(aggregator, endpoint)).toBe(true);
+        publishCommandSpy.mockClear();
+        await invokeSubscribeHandler(endpoint, 'Thermostat', 'occupiedHeatingSetpoint', setpoint, 2000);
+        await invokeSubscribeHandler(endpoint, 'Thermostat', 'occupiedCoolingSetpoint', setpoint, 2600);
+        expect(publishCommandSpy.mock.calls).toEqual([
+          ['OccupiedHeatingSetpoint', fixture.friendly_name, { [heating]: expected }],
+          ['OccupiedCoolingSetpoint', fixture.friendly_name, { [cooling]: expected }],
+        ]);
+      } finally {
+        entity.destroy();
+      }
+    }
+  });
+
   test('create a heating only thermostat device', async () => {
     const z2mDevice = makeDevice('Test heating thermostat', '0x00000000000000b1', [
       {
@@ -1936,6 +1999,17 @@ describe('Test ZigbeeDevice', () => {
     await invokeSubscribeHandler(device, 'Thermostat', 'occupiedHeatingSetpoint', 2200, 1700);
     expect(publishCommandSpy).toHaveBeenCalledWith('OccupiedHeatingSetpoint', z2mDevice.friendly_name, { occupied_heating_setpoint: 22 });
     await vi.waitFor(() => expect(entity.publishCache.noUpdate).toBe(false), waitOptions);
+
+    // Both on a heating only thermostat changes only the heating setpoint, clamped to its maximum
+    publishCommandSpy.mockClear();
+    await invokeBehaviorCommand(device, 'Thermostat', 'setpointRaiseLower', { mode: Thermostat.SetpointRaiseLowerMode.Both, amount: 127 });
+    expect(device.getAttribute('Thermostat', 'occupiedHeatingSetpoint')).toBe(2900);
+    expect(publishCommandSpy).toHaveBeenCalledExactlyOnceWith('OccupiedHeatingSetpoint', z2mDevice.friendly_name, { occupied_heating_setpoint: 29 });
+
+    // At the limit the setpoint does not change
+    publishCommandSpy.mockClear();
+    await invokeBehaviorCommand(device, 'Thermostat', 'setpointRaiseLower', { mode: Thermostat.SetpointRaiseLowerMode.Heat, amount: 10 });
+    expect(publishCommandSpy).not.toHaveBeenCalled();
 
     entity.destroy();
   });
@@ -2131,7 +2205,7 @@ describe('Test ZigbeeDevice', () => {
 
       const colorCommands = [
         ['moveToColor', { colorX: 32000, colorY: 30000 }, { color_l2: { x: 0.4883, y: 0.4578 } }],
-        ['moveToHue', { hue: 127, direction: ColorControl.Direction.Shortest }, { color_l2: { h: 180, s: 0 } }],
+        ['moveToHue', { hue: 127, direction: ColorControl.Direction.Shortest }, { color_l2: { h: 180, s: 78 } }], // Saturation converted from the XY color
         ['moveToSaturation', { saturation: 64 }, { color_l2: { h: 180, s: 25 } }],
         ['moveToHueAndSaturation', { hue: 127, saturation: 127 }, { color_l2: { h: 180, s: 50 } }],
       ] as const;

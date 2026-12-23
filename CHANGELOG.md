@@ -35,7 +35,7 @@ If you like this project and find it useful, please consider giving it a star on
 
 ### Breaking changes
 
-- [matterbridge]: Require Matterbridge v.3.11.7 in the plugin version check.
+- [matterbridge]: Require Matterbridge v.3.11.8 in the plugin version check.
 
 ### Added
 
@@ -85,6 +85,16 @@ If you like this project and find it useful, please consider giving it a star on
 - [colorControl]: Route color temperature and color commands, incoming reports, and publish cache clearing using the child endpoint suffix instead of root keys. Thanks TorinAsakura (https://github.com/Luligu/matterbridge-zigbee2mqtt/issues/190).
 - [colorControl]: Clear the endpoint's cached color temperature when converting a temperature command to RGB.
 - [permitJoin]: Update `bridge/request/permit_join` to `{ time: 254, device }` / `{ time: 0, device }`, handle Zigbee2MQTT 2.x `bridge/response/permit_join` (`data.time`) and `bridge/info` (`permit_join_end`), and lock unlocked router DoorLocks when `permit_join` expires in `bridge/info`.
+- [colorControl]: Stop the active color movement for Matter MoveColor with both rates 0, like StopMoveStep, instead of sending a stale XY color.
+- [colorControl]: Keep the current color for Matter MoveColorTemperature Stop on a light without `color_temp`.
+- [colorControl]: Send the hue, saturation and color temperature converted by Matterbridge for MoveToHue, MoveToSaturation and the RGB fallback of StepColorTemperature.
+- [colorControl]: Clamp Matter MoveToColorTemperature requests to the endpoint's color temperature limits before forwarding them.
+- [colorControl]: Scale the stored XY color by 65536 and round it to 4 decimals when turning on a light, like the color commands.
+- [light]: Do not forward Matter Move and Step commands while the light is off.
+- [light]: Forward every Matter level and color stop also when Matter is off, since MoveWithOnOff Down sets it off while the light is still dimming.
+- [thermostat]: Publish each setpoint changed by SetpointRaiseLower once, within its limits, and never as an invalid value on heating only or cooling only thermostats.
+- [thermostat]: Restart the no update window at each thermostat write from the controller, for devices and groups.
+- [thermostat]: Round the setpoints written by the controller to the `value_step` of the device instead of whole degrees, and publish the exact setpoint for groups (https://github.com/Luligu/matterbridge-zigbee2mqtt/issues/145).
 
 <a href="https://www.buymeacoffee.com/luligugithub"><img src="https://matterbridge.io/assets/bmc-button.svg" alt="Buy me a coffee" width="80"></a>
 

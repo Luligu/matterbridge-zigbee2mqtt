@@ -110,10 +110,21 @@ describe('Level Control command listeners', () => {
     ['stop', stopCommand, true, { brightness_move_left: 'stop' }],
     ['stopWithOnOff', stopWithOnOffCommand, false, { brightness_move_onoff: 'stop' }],
     ['stopWithOnOff', stopWithOnOffCommand, true, { brightness_move_onoff_left: 'stop' }],
-  ] as const)('should flush the cache and publish the stop value for %s when child is %s', (command, listener, child, expectedPayload) => {
-    const { calls } = runCommand(listener, 'levelControl', command, { optionsMask: {}, optionsOverride: {} }, { child });
+  ] as const)('should flush the cache and publish the stop value for %s in any on/off state when child is %s', (command, listener, child, expectedPayload) => {
+    for (const onOff of [true, false]) {
+      const { calls } = runCommand(listener, 'levelControl', command, { optionsMask: {}, optionsOverride: {} }, { child, attributes: { onOff } });
 
-    expect(calls).toEqual([['flushAndSend'], ['publish', command, expectedPayload]]);
+      expect(calls).toEqual([['flushAndSend'], ['publish', command, expectedPayload]]);
+    }
+  });
+
+  test.each([
+    ['move', moveCommand, { moveMode: Up, rate: 10 }],
+    ['step', stepCommand, { stepMode: LevelControl.StepMode.Up, stepSize: 20, transitionTime: 10 }],
+  ] as const)('should not flush the cache or publish %s when the light is off', (command, listener, request) => {
+    const { calls } = runCommand(listener, 'levelControl', command, request, { attributes: { onOff: false } });
+
+    expect(calls).toEqual([]);
   });
 });
 

@@ -226,8 +226,9 @@ describe('PublishCache', () => {
       },
       {
         mode: 'CurrentXAndCurrentY',
-        attributes: { colorMode: ColorControl.ColorMode.CurrentXAndCurrentY, currentX: 21845, currentY: 43690 },
-        payload: { color: { x: 1 / 3, y: 2 / 3 } },
+        attributes: { colorMode: ColorControl.ColorMode.CurrentXAndCurrentY, currentX: 41448, currentY: 20031 },
+        // Dividing by 65535 would round to 0.6325 and 0.3057.
+        payload: { color: { x: 0.6324, y: 0.3056 } },
       },
     ])('should capture brightness and $mode for both main and child endpoints', ({ mode, attributes, payload }) => {
       const endpoint = makeEndpoint([ColorControl.id, LevelControl.id], { currentLevel: 254, ...attributes });

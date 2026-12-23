@@ -66,9 +66,50 @@ describe('Color Control absolute command listeners', () => {
     ['the light is off', { onOff: false, colorMode: CT, colorTemperatureMireds: 250 }, colorTemp, undefined],
   ] as const)('should queue the color temperature for moveToColorTemperature when %s', (_description, attributes, options, expectedPayload) => {
     const request = { colorTemperatureMireds: 300, transitionTime: 10 };
-    const { calls } = runCommand(moveToColorTemperatureCommand, 'colorControl', 'moveToColorTemperature', request, { ...options, attributes });
+    const { calls } = runCommand(moveToColorTemperatureCommand, 'colorControl', 'moveToColorTemperature', request, {
+      ...options,
+      attributes,
+      pending: { ...attributes, colorMode: CT, colorTemperatureMireds: 300 },
+    });
 
     expect(calls).toEqual(expectedPayload ? [['publish', 'moveToColorTemperature', expectedPayload, 10]] : []);
+  });
+
+  test.each([
+    ['above the maximum', 600, 250, 500, colorTemp, { color_temp: 500 }],
+    ['below the minimum', 100, 250, 153, colorTemp, { color_temp: 153 }],
+    ['above the maximum without color_temp', 600, 250, 500, {}, { color: rgb(500) }],
+    ['above the maximum already reached', 600, 500, 500, colorTemp, undefined],
+  ] as const)(
+    'should use the clamped color temperature for moveToColorTemperature when the request is %s',
+    (_description, requested, current, clamped, options, expectedPayload) => {
+      const request = { colorTemperatureMireds: requested, transitionTime: 10 };
+      const { calls } = runCommand(moveToColorTemperatureCommand, 'colorControl', 'moveToColorTemperature', request, {
+        ...options,
+        attributes: { onOff: true, colorMode: CT, colorTemperatureMireds: current },
+        pending: { colorMode: CT, colorTemperatureMireds: clamped },
+      });
+
+      expect(calls).toEqual(expectedPayload ? [['publish', 'moveToColorTemperature', expectedPayload, 10]] : []);
+    },
+  );
+
+  test.each([
+    ['moveToHue', moveToHueCommand, { hue: 127 }, { currentHue: 127, currentSaturation: 127 }, { h: 180, s: 50 }],
+    ['moveToSaturation', moveToSaturationCommand, { saturation: 127 }, { currentHue: 127, currentSaturation: 127 }, { h: 180, s: 50 }],
+  ] as const)('should publish the color converted by the command and not the stale attributes for %s in XY mode', (command, listener, request, pending, expectedColor) => {
+    const { calls } = runCommand(
+      listener,
+      'colorControl',
+      command,
+      { ...request, transitionTime: 10 },
+      {
+        attributes: { onOff: true, colorMode: XY, currentHue: 10, currentSaturation: 254 },
+        pending: { colorMode: HS, ...pending },
+      },
+    );
+
+    expect(calls).toEqual([['publish', command, { color: expectedColor }, 10]]);
   });
 
   test.each([
@@ -252,15 +293,17 @@ describe('Color Control relative command listeners', () => {
       undefined,
       400,
     ],
-    ['moveColorTemperature', moveColorTemperatureCommand, { moveMode: Stop, rate: 0, ...noLimits }, physical, true, undefined, 250],
-    ['stepColorTemperature', stepColorTemperatureCommand, { stepMode: StepUp, stepSize: 50, transitionTime: 10, ...noLimits }, physical, false, 10, 300],
-    ['stepColorTemperature', stepColorTemperatureCommand, { stepMode: StepDown, stepSize: 200, transitionTime: 10, ...noLimits }, physical, false, 10, 153],
+    ['moveColorTemperature', moveColorTemperatureCommand, { moveMode: Up, rate: 30, ...noLimits }, physical, true, undefined, 500],
+    // The pending color temperature is the end point of the step, set by Matterbridge.
+    ['stepColorTemperature', stepColorTemperatureCommand, { stepMode: StepUp, stepSize: 50, transitionTime: 10, ...noLimits }, physical, false, 10, 350],
+    ['stepColorTemperature', stepColorTemperatureCommand, { stepMode: StepDown, stepSize: 200, transitionTime: 10, ...noLimits }, physical, true, 10, 153],
   ] as const)(
     'should queue the final color temperature as RGB for %s with %j and %j when the entity has no color_temp property',
     (command, listener, request, limits, child, transitionTime, mireds) => {
       const { calls, cachePayload } = runCommand(listener, 'colorControl', command, request, {
         child,
         attributes: { colorTemperatureMireds: 250, ...limits },
+        pending: { colorTemperatureMireds: mireds },
         initialCachePayload: { color_temp: 250, color_temp_left: 275 },
       });
 
@@ -268,6 +311,21 @@ describe('Color Control relative command listeners', () => {
       expect(calls).toEqual([['publish', command, { [child ? 'color_left' : 'color']: rgb(mireds) }, transitionTime]]);
     },
   );
+
+  test('should keep the current color when moveColorTemperature stops and the entity has no color_temp property', () => {
+    const initialCachePayload = { color: { h: 1, s: 2 }, color_temp: 200 };
+    const attributes = { onOff: true, colorMode: HS, currentX: 23000, currentY: 21000, colorTemperatureMireds: 250, ...physical };
+    const { calls, cachePayload } = runCommand(
+      moveColorTemperatureCommand,
+      'colorControl',
+      'moveColorTemperature',
+      { moveMode: Stop, rate: 0, ...noLimits },
+      { attributes, initialCachePayload },
+    );
+
+    expect(calls).toEqual([]);
+    expect(cachePayload).toEqual(initialCachePayload);
+  });
 
   test.each([
     ['moveHue', moveHueCommand, { moveMode: Up, rate: 20 }, {}],
@@ -288,6 +346,16 @@ describe('Color Control relative command listeners', () => {
   });
 
   test.each([
+    ['moveHue', moveHueCommand, { moveMode: Stop, rate: 0 }, {}, { hue_move: 'stop' }],
+    ['moveSaturation', moveSaturationCommand, { moveMode: Stop, rate: 0 }, {}, { saturation_move: 'stop' }],
+    ['moveColorTemperature', moveColorTemperatureCommand, { moveMode: Stop, rate: 0, ...noLimits }, colorTemp, { color_temp_move: 'stop' }],
+  ] as const)('should publish the stop value for %s when the light is off', (command, listener, request, options, expectedPayload) => {
+    const { calls } = runCommand(listener, 'colorControl', command, request, { ...options, attributes: { onOff: false } });
+
+    expect(calls).toEqual([['flushAndSend'], ['publish', command, expectedPayload]]);
+  });
+
+  test.each([
     ['color temperature mode', { ...colorTemp, attributes: { colorMode: CT } }, { color_temp_move: 'stop' }],
     ['color temperature mode on a child', { properties: ['color_temp_left'], attributes: { colorMode: CT }, child: true }, { color_temp_move_left: 'stop' }],
     ['color temperature mode without color_temp', { attributes: { colorMode: CT } }, undefined],
@@ -295,11 +363,21 @@ describe('Color Control relative command listeners', () => {
     ['hue and saturation mode', { attributeServers: ['currentHue'], attributes: { colorMode: HS } }, { hue_move: 'stop', saturation_move: 'stop' }],
     ['XY mode on a child', { attributeServers: ['currentHue'], attributes: { colorMode: XY }, child: true }, { hue_move_left: 'stop', saturation_move_left: 'stop' }],
     ['XY mode without hue', { attributes: { colorMode: XY } }, undefined],
-  ] as const)('should stop the movement of the current color mode for stopMoveStep in %s', (_description, options, expectedPayload) => {
-    const { calls } = runCommand(stopMoveStepCommand, 'colorControl', 'stopMoveStep', { optionsMask: {}, optionsOverride: {} }, options);
+    ['color temperature mode with the light off', { ...colorTemp, attributes: { onOff: false, colorMode: CT } }, { color_temp_move: 'stop' }],
+    [
+      'hue and saturation mode with the light off',
+      { attributeServers: ['currentHue'], attributes: { onOff: false, colorMode: HS } },
+      { hue_move: 'stop', saturation_move: 'stop' },
+    ],
+  ] as const)('should stop the movement of the current color mode for stopMoveStep and moveColor with zero rates in %s', (_description, options, expectedPayload) => {
+    const request = { optionsMask: {}, optionsOverride: {} };
+    const stopMoveStep = runCommand(stopMoveStepCommand, 'colorControl', 'stopMoveStep', request, options);
+    const moveColor = runCommand(moveColorCommand, 'colorControl', 'moveColor', { ...request, rateX: 0, rateY: 0 }, options);
 
-    expect(calls).toEqual(expectedPayload ? [['flushAndSend'], ['publish', 'stopMoveStep', expectedPayload]] : []);
+    expect(stopMoveStep.calls).toEqual(expectedPayload ? [['flushAndSend'], ['publish', 'stopMoveStep', expectedPayload]] : []);
+    expect(moveColor.calls).toEqual(expectedPayload ? [['flushAndSend'], ['publish', 'moveColor', expectedPayload]] : []);
   });
+
   test('should clear only the targeted child color or color_temp cache entry while preserving root and sibling entries', () => {
     const initial = { color: { h: 1, s: 2 }, color_left: { h: 3, s: 4 }, color_right: { h: 5, s: 6 }, color_temp: 200, color_temp_left: 250, color_temp_right: 300 };
 
@@ -391,7 +469,12 @@ describe('Color Control command subscriptions', () => {
       ...noLimits,
     };
     const attributes = { onOff: true, colorMode, colorTemperatureMireds: 250, currentX: 1, currentY: 1, currentHue: 10, currentSaturation: 10 };
-    const { subscribed, published } = runSubscribedCommands(subscribeColorControlCommands, 'colorControl', request, { ...colorTemp, attributeServers, attributes });
+    const { subscribed, published } = runSubscribedCommands(subscribeColorControlCommands, 'colorControl', request, {
+      ...colorTemp,
+      attributeServers,
+      attributes,
+      pending: { ...attributes, colorTemperatureMireds: 300 },
+    });
 
     expect(subscribed).toEqual(names.map((name) => [ColorControl, name]));
     expect(published).toEqual(names);

@@ -122,11 +122,15 @@ function stepSize({ request }: SubscribeCommandData<LevelControl.StepRequest>): 
  *
  * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
  * @param {SubscribeCommandData<LevelControl.MoveRequest>} data - The executed Move command.
- * @returns {void} Publishes the Zigbee move using the device default rate when no rate is configured in Matter.
+ * @returns {void} Publishes the Zigbee move when the light is on, using the device default rate when no rate is configured in Matter.
  */
 export function moveCommand(entity: ZigbeeEntity, data: SubscribeCommandData<LevelControl.MoveRequest>): void {
   const rate = moveRate(data);
   saveCommand(entity.platform, data);
+  if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false) {
+    entity.log.debug(`Command ${command(data)} ignored for ${target(entity, data.endpoint)} light OFF`);
+    return;
+  }
   entity.log.debug(
     `Command ${command(data)} called for ${target(entity, data.endpoint)} mode: ${data.request.moveMode === LevelControl.MoveMode.Up ? 'Up' : 'Down'} rate: ${data.request.rate} steps/s`,
   );
@@ -158,11 +162,15 @@ export function moveWithOnOffCommand(entity: ZigbeeEntity, data: SubscribeComman
  *
  * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
  * @param {SubscribeCommandData<LevelControl.StepRequest>} data - The executed Step command, with transition time in tenths of a second.
- * @returns {void} Publishes the Zigbee step and includes the transition when the device supports it.
+ * @returns {void} Publishes the Zigbee step when the light is on and includes the transition when the device supports it.
  */
 export function stepCommand(entity: ZigbeeEntity, data: SubscribeCommandData<LevelControl.StepRequest>): void {
   const amount = stepSize(data);
   saveCommand(entity.platform, data);
+  if (data.endpoint.getAttribute(OnOff.id, 'onOff') === false) {
+    entity.log.debug(`Command ${command(data)} ignored for ${target(entity, data.endpoint)} light OFF`);
+    return;
+  }
   entity.log.debug(
     `Command ${command(data)} called for ${target(entity, data.endpoint)} mode: ${data.request.stepMode === LevelControl.StepMode.Up ? 'Up' : 'Down'} size: ${data.request.stepSize} transition: ${data.request.transitionTime}`,
   );
@@ -198,10 +206,11 @@ export function stepWithOnOffCommand(entity: ZigbeeEntity, data: SubscribeComman
  *
  * @param {ZigbeeEntity} entity - The device or group that owns the endpoint.
  * @param {SubscribeCommandData<LevelControl.StopRequest>} data - The executed Stop command.
- * @returns {void} Publishes the Zigbee2MQTT stop value.
+ * @returns {void} Publishes the Zigbee2MQTT stop value, also when the light is off.
  */
 export function stopCommand(entity: ZigbeeEntity, data: SubscribeCommandData<LevelControl.StopRequest>): void {
   saveCommand(entity.platform, data);
+  // Forward the stop also when Matter is OFF: MoveWithOnOff Down sets OFF at once while the light is still dimming.
   entity.log.debug(`Command ${command(data)} called for ${target(entity, data.endpoint)}`);
   const postfix = isChildEndpoint(entity, data.endpoint) ? '_' + data.endpoint.id : '';
   entity.publishCache.flushAndSend();

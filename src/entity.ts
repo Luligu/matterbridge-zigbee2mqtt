@@ -76,6 +76,7 @@ export class ZigbeeEntity extends EventEmitter {
       values?: string;
       value_min?: number;
       value_max?: number;
+      value_step?: number;
       unit?: string;
       category?: string;
       description?: string;
