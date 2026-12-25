@@ -33,6 +33,17 @@ If you like this project and find it useful, please consider giving it a star on
 
 ## [3.4.1] - Dev branch
 
+### Changed
+
+- [agents]: Update `.agents/README.md` to v.1.0.9.
+- [config]: Update `.github/agents/matterbridge-no-delegate.agent.md` to v.1.0.1.
+- [config]: Update `.github/agents/matterbridge-orchestrator.agent.md` to v.1.0.2.
+- [agents]: Remove `.github/copilot-instructions.md`.
+- [vscode]: Update `.vscode/extensions.json` to v.1.0.6.
+- [agents]: Remove `CLAUDE.md`.
+- [agents]: Remove `GEMINI.md`.
+- [config]: Update `SHARED-AGENTS.md` to v.1.0.3.
+
 <a href="https://www.buymeacoffee.com/luligugithub"><img src="https://matterbridge.io/assets/bmc-button.svg" alt="Buy me a coffee" width="80"></a>
 
 ## [3.4.0] - 2026-12-23
